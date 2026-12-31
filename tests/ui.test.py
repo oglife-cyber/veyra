@@ -94,6 +94,23 @@ with sync_playwright() as p:
     load = type_go("example.com"); finish(load, "<img src=x onerror=window.pwned=1>")
     page.click("#homeBtn"); menu("History"); assert page.evaluate("window.pwned") is None; page.click("#sheetClose")
 
+    # downloads screen: every type, source link, verdicts and actions
+    menu("Downloads"); assert last("dlList") is not None
+    def f(i, name, mime, level, findings, status="done", done=None):
+        return dict(id=i, name=name, mime=mime, url=f"https://files.example.com/get/{name}", size=4_800_000,
+                    done=done or 4_800_000, time=1798600000000 + i, status=status,
+                    check=None if level is None else dict(level=level, findings=findings, sha256="ab" * 32))
+    files = [f(1, "holiday.jpg", "image/jpeg", 0, []), f(2, "clip.mp4", "video/mp4", 0, []), f(3, "notes.pdf", "application/pdf", 0, []),
+             f(4, "game.apk", "application/vnd.android.package-archive", 1, ["This app can ask to draw over other apps."]),
+             f(5, "bomb.zip", "application/zip", 2, ["Possible zip bomb: it unpacks to 4.5 PB from 42 KB."]),
+             f(6, "song.mp3", "audio/mpeg", None, [], "running", 1_500_000)]
+    emit(type="downloads", list=files); assert page.locator(".dl").count() == 6
+    assert "https://files.example.com/get/game.apk" in page.inner_text("#dlList"); shot("10-downloads")
+    page.click(".chip:has-text('Apps')"); assert page.locator(".dl").count() == 1
+    page.click(".dl"); shot("11-apk-detail"); page.click("#sheet .btn:text-is('Install')"); assert last("dlOpen")["id"] == 4
+    page.click(".chip:has-text('All')"); page.click(".dl:has-text('bomb.zip')"); assert "zip bomb" in page.inner_text("#sheet"); shot("12-bomb-detail")
+    emit(type="back"); emit(type="back"); assert page.is_hidden("#downloads")
+
     # restart restores tabs; a private window records nothing
     load = type_go("wikipedia.org"); finish(load, "Wikipedia"); page.wait_for_timeout(400); page.reload()
     assert last("load")["url"] == "https://wikipedia.org/"

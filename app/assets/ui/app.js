@@ -63,7 +63,7 @@
     var home = !cur.url, error = !!cur.error;
     $('home').hidden = !home || error;
     $('errorPage').hidden = !error;
-    var overlay = !$('sheet').hidden || !$('tabs').hidden || !$('suggest').hidden;
+    var overlay = !$('sheet').hidden || !$('tabs').hidden || !$('suggest').hidden || !$('downloads').hidden;
     var layout = {
       top: S.barBottom ? 0 : 60, bottom: S.barBottom ? 116 : 56,
       page: !home && !error, overlay: overlay
@@ -89,7 +89,7 @@
     else { select(t); if (url) load(url); }
   }
   function select(t) {
-    cur = t; $('tabs').hidden = true; closeFind(); closeSuggest();
+    cur = t; $('tabs').hidden = true; closeFind(); closeSuggest(); closeDownloads();
     send('select', { id: t.id });
     if (t.url && !t.live && !t.error) { load(t.url); return; } // restored or slept tabs load on first view
     render(); persist();
@@ -191,11 +191,11 @@
 
   /* ---------- sheets ---------- */
   function openSheet(title, fill) {
-    closeSuggest(); $('url').blur();
+    closeSuggest(); $('url').blur(); dlDetail = null;
     $('sheetTitle').textContent = title; var b = $('sheetBody'); b.textContent = ''; fill(b);
     $('sheet').hidden = false; $('scrim').hidden = false; sync();
   }
-  function closeSheet() { $('sheet').hidden = true; $('scrim').hidden = true; sync(); }
+  function closeSheet() { dlDetail = null; $('sheet').hidden = true; $('scrim').hidden = true; sync(); }
   function act(grid, ic, label, fn, opts) {
     var b = el('button', 'act' + (opts && opts.on ? ' on' : '')); b.innerHTML = icon(ic); b.appendChild(el('span', null, label));
     b.disabled = !!(opts && opts.off); b.onclick = function () { closeSheet(); fn(); }; grid.appendChild(b);
@@ -216,7 +216,7 @@
       act(g, 'star', 'Bookmarks', function () { listPage('Bookmarks', 'bookmarks'); });
       act(g, 'clock', 'History', function () { listPage('History', 'history'); });
       act(g, 'star', isMarked() ? 'Unbookmark' : 'Bookmark', toggleMark, { off: none, on: isMarked() });
-      act(g, 'down', 'Downloads', function () { send('downloads'); });
+      act(g, 'down', 'Downloads', showDownloads);
       act(g, 'find', 'Find in page', openFind, { off: none });
       act(g, 'desktop', 'Desktop site', function () { cur.desktop = !cur.desktop; load(cur.url); }, { off: none, on: cur.desktop });
       act(g, 'share', 'Share', function () { send('share', { text: Core.cleanUrl(cur.url) }); }, { off: none });
@@ -346,6 +346,83 @@
   function openFind() { $('findbar').hidden = false; $('findInput').value = ''; $('findCount').textContent = ''; sync(); $('findInput').focus(); }
   function closeFind() { if (!$('findbar').hidden) { $('findbar').hidden = true; $('findInput').blur(); send('find', { text: '' }); sync(); } }
 
+  /* ---------- downloads ---------- */
+  var files = [], thumbs = {}, dlFilter = 'All', dlTimer = null, dlSeen = '', dlDetail = null;
+  var KINDS = {
+    Images: /\.(jpe?g|png|gif|webp|bmp|heic|svg|avif)$/i, Videos: /\.(mp4|mkv|webm|mov|avi|3gp|m4v)$/i,
+    Audio: /\.(mp3|m4a|aac|wav|ogg|flac|opus)$/i, Documents: /\.(pdf|docx?|xlsx?|pptx?|txt|csv|odt|ods|rtf|md|epub|html?|json)$/i,
+    Apps: /\.(apk|apks|xapk)$/i, Archives: /\.(zip|rar|7z|tar|gz|tgz|bz2|xz|jar)$/i
+  };
+  function kindOf(f) {
+    for (var k in KINDS) if (KINDS[k].test(f.name)) return k;
+    return /^image\//.test(f.mime) ? 'Images' : /^video\//.test(f.mime) ? 'Videos' : /^audio\//.test(f.mime) ? 'Audio' : 'Other';
+  }
+  function bytes(n) { if (!(n >= 0)) return ''; var u = ['B', 'KB', 'MB', 'GB'], i = 0; while (n >= 1024 && i < 3) { n /= 1024; i++; } return (i ? n.toFixed(1) : n) + ' ' + u[i]; }
+  function verdict(f) {
+    if (f.status === 'failed') return ['bad', 'Failed'];
+    if (f.status !== 'done') return ['', 'Downloading'];
+    if (!f.check) return ['', 'Not checked'];
+    return [['good', 'No warnings'], ['warn', 'Caution'], ['bad', 'Dangerous']][f.check.level];
+  }
+  function showDownloads() {
+    closeSheet(); closeSuggest(); closeFind(); $('url').blur(); $('tabs').hidden = true;
+    $('downloads').hidden = false; dlSeen = ''; drawDownloads(); sync(); send('dlList');
+    clearInterval(dlTimer); dlTimer = setInterval(function () { send('dlList'); }, 1500);
+  }
+  function closeDownloads() { if ($('downloads').hidden) return; $('downloads').hidden = true; clearInterval(dlTimer); dlDetail = null; sync(); }
+  function preview(f) {
+    var p = el('div', 'thumb', thumbs[f.id] ? '' : (f.name.indexOf('.') > 0 ? f.name.split('.').pop() : '?').slice(0, 4).toUpperCase());
+    if (thumbs[f.id]) p.style.backgroundImage = 'url(' + thumbs[f.id] + ')';
+    else if (f.status === 'done' && !(f.id in thumbs) && /^(Images|Videos)$/.test(kindOf(f))) { thumbs[f.id] = ''; send('dlThumb', { id: f.id }); }
+    return p;
+  }
+  function drawDownloads() {
+    var chips = $('dlChips'), box = $('dlList'); chips.textContent = ''; box.textContent = '';
+    ['All'].concat(Object.keys(KINDS), ['Other']).forEach(function (k) {
+      var n = files.filter(function (f) { return k === 'All' || kindOf(f) === k; }).length;
+      var c = el('button', 'chip' + (k === dlFilter ? ' on' : ''), k + (n ? ' ' + n : ''));
+      c.onclick = function () { dlFilter = k; drawDownloads(); }; chips.appendChild(c);
+    });
+    var shown = files.filter(function (f) { return dlFilter === 'All' || kindOf(f) === dlFilter; }).sort(function (a, b) { return b.time - a.time || b.id - a.id; });
+    if (!shown.length) box.appendChild(el('p', 'hint', 'Files you download in Veyra appear here.'));
+    shown.forEach(function (f) {
+      var row = el('button', 'dl'), t = el('div', 't'), v = verdict(f);
+      row.appendChild(preview(f));
+      t.appendChild(el('div', 'name', f.name));
+      var meta = el('small', null, f.status === 'running' ? bytes(f.done) + (f.size > 0 ? ' of ' + bytes(f.size) : '') : bytes(f.size) + ' · ' + new Date(f.time).toLocaleDateString([], { day: 'numeric', month: 'short' }));
+      meta.appendChild(el('span', 'badge ' + v[0], v[1])); t.appendChild(meta);
+      t.appendChild(el('small', 'from', f.url));
+      if (f.status === 'running') { var bar = el('i', 'bar'), fill = el('b'); fill.style.width = (f.size > 0 ? 100 * f.done / f.size : 10) + '%'; bar.appendChild(fill); t.appendChild(bar); }
+      row.appendChild(t); row.onclick = function () { detail(f.id); }; box.appendChild(row);
+    });
+  }
+  function detail(id) {
+    var f = files.filter(function (x) { return x.id === id; })[0]; if (!f) return;
+    openSheet(f.name, function (body) {
+      var v = verdict(f), c = f.check;
+      var head = el('div', 'pad'); head.appendChild(el('span', 'badge ' + v[0], v[1])); body.appendChild(head);
+      ((c && c.findings) || []).forEach(function (x) { body.appendChild(el('p', 'pad finding', x)); });
+      if (c && c.level === 0) body.appendChild(el('p', 'pad muted', 'Veyra found no warning signs. It is not a full antivirus; use VirusTotal for a second opinion.'));
+      body.appendChild(el('p', 'label', 'Downloaded from'));
+      body.appendChild(el('p', 'pad full', f.url));
+      if (c && c.sha256) { body.appendChild(el('p', 'label', 'SHA-256')); body.appendChild(el('p', 'pad full', c.sha256)); }
+      var row = el('div', 'row pad');
+      function button(label, fn, ghost) { var b = el('button', 'btn' + (ghost ? ' ghost' : ''), label); b.onclick = fn; row.appendChild(b); }
+      if (f.status === 'done') {
+        button(/\.apk$/i.test(f.name) ? 'Install' : 'Open', function () { closeSheet(); send('dlOpen', { id: f.id }); });
+        button('Check again', function () { f.check = null; send('dlScan', { id: f.id }); detail(f.id); }, true);
+        button('Share', function () { closeSheet(); send('dlShare', { id: f.id }); }, true);
+      }
+      if (f.status === 'failed') button('Try again', function () { closeSheet(); send('dlRetry', { url: f.url }); });
+      button('Copy link', function () { send('copy', { text: f.url }); toast('Link copied'); }, true);
+      if (c && c.sha256) button('VirusTotal', function () { closeSheet(); closeDownloads(); addTab('https://www.virustotal.com/gui/file/' + c.sha256); }, true);
+      button(f.status === 'running' ? 'Cancel download' : 'Delete', function () { closeSheet(); send('dlDelete', { id: f.id }); }, true);
+      body.appendChild(row);
+    });
+    dlDetail = { id: id, state: JSON.stringify(f) };
+    if (f.status === 'done' && !f.check) send('dlScan', { id: f.id });
+  }
+
   /* ---------- events from the shell ---------- */
   function byId(id) { return tabs.filter(function (t) { return t.id === id; })[0]; }
   var on = {
@@ -376,9 +453,16 @@
     thumb: function (m) { var t = byId(m.id); if (t) t.thumb = m.data; if (!$('tabs').hidden) showTabs(); },
     voice: function (m) { if (m.text) go(m.text); },
     suggestions: function (m) { suggestFor = m.q; suggestions = m.list; if (!$('suggest').hidden) drawSuggest(); },
+    downloads: function (m) {
+      files = m.list; var key = JSON.stringify(files); if ($('downloads').hidden || key === dlSeen) return;
+      dlSeen = key; drawDownloads();
+      if (dlDetail && !$('sheet').hidden) { var f = files.filter(function (x) { return x.id === dlDetail.id; })[0]; if (f && JSON.stringify(f) !== dlDetail.state) detail(f.id); }
+    },
+    dlThumb: function (m) { thumbs[m.id] = m.data; if (!$('downloads').hidden) drawDownloads(); },
     find: function (m) { $('findCount').textContent = m.total ? m.index + '/' + m.total : '0/0'; },
         back: function () {
       if (!$('sheet').hidden) return closeSheet();
+      if (!$('downloads').hidden) return closeDownloads();
       if (!$('tabs').hidden) { $('tabs').hidden = true; return sync(); }
       if (!$('suggest').hidden) { $('url').blur(); closeSuggest(); return render(); }
       if (!$('findbar').hidden) return closeFind();
@@ -422,6 +506,7 @@
   $('findNext').onclick = function () { send('findNext', { forward: true }); };
   $('findPrev').onclick = function () { send('findNext', { forward: false }); };
   $('findClose').onclick = closeFind;
+  $('dlClose').innerHTML = icon('back'); $('dlClose').onclick = closeDownloads;
 
   (S.restore && !isPrivate ? saved.tabs || [] : []).forEach(function (t) { tabs.push(makeTab(t.url, t.title)); });
   if (!tabs.length) tabs.push(makeTab());

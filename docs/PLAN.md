@@ -37,6 +37,12 @@ Icon: two ribbons forming a V with a guiding star. Icon and wallpapers are gener
 | Gemini / auto browse | No |
 | Tab groups, vertical tabs, extensions | No |
 
+## Downloads and file check
+The downloads screen lists files downloaded through Veyra, with type filters, previews, the source link and APK install.
+Each file is checked on the phone for zip bombs (size ratio, overlapping or lying entries, nested archives), programs
+disguised as other files, unsafe paths, scripts in PDFs, Office macros, powerful app permissions and the EICAR test file.
+This is not a signature-based antivirus. VirusTotal (opened with the file's fingerprint only) gives a multi-engine second opinion.
+
 ## Added beyond Chrome
 Built-in ad/tracker blocking (a short domain list, not a full filter list), tracker-free link copying,
 focus mode, per-site notes, video speed control, search shortcuts, calculator in the address bar.

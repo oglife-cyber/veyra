@@ -25,8 +25,9 @@ jobs:
         run: |
           node --test tests/core.test.js
           mkdir -p "$RUNNER_TEMP/bt"
-          javac -d "$RUNNER_TEMP/bt" app/src/app/veyra/Blocklist.java tests/BlocklistTest.java
+          javac -d "$RUNNER_TEMP/bt" app/src/app/veyra/Blocklist.java app/src/app/veyra/Scanner.java tests/BlocklistTest.java tests/ScannerTest.java
           java -cp "$RUNNER_TEMP/bt" BlocklistTest
+          java -cp "$RUNNER_TEMP/bt" ScannerTest
 
       - name: Build APK
         env:

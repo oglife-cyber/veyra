@@ -3,7 +3,6 @@ package app.veyra;
 import android.Manifest;
 import android.app.Activity;
 import android.app.AlertDialog;
-import android.app.DownloadManager;
 import android.content.ActivityNotFoundException;
 import android.content.ClipData;
 import android.content.ClipboardManager;
@@ -18,7 +17,6 @@ import android.net.Uri;
 import android.net.http.SslError;
 import android.os.Build;
 import android.os.Bundle;
-import android.os.Environment;
 import android.print.PrintManager;
 import android.speech.RecognizerIntent;
 import android.util.Base64;
@@ -30,7 +28,6 @@ import android.webkit.GeolocationPermissions;
 import android.webkit.JavascriptInterface;
 import android.webkit.PermissionRequest;
 import android.webkit.SslErrorHandler;
-import android.webkit.URLUtil;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceError;
@@ -68,6 +65,7 @@ public class MainActivity extends Activity {
     private final Map<Integer, Tab> tabs = new LinkedHashMap<Integer, Tab>(16, .75f, true);
     private FrameLayout root, pages;
     private WebView ui;
+    private Downloads downloads;
     private int currentId;
     private boolean lightTheme; // theme the window was created with
     private boolean uiReady, js = true, shield = true, forceDark = false, light = false;
@@ -96,6 +94,11 @@ public class MainActivity extends Activity {
         lightTheme = !isPrivateWindow() && getSharedPreferences("veyra", MODE_PRIVATE)
                 .getString("state", "").contains("\"theme\":\"light\"");
         if (lightTheme) setTheme(R.style.Veyra_Light); // pages see a light colour scheme
+        downloads = new Downloads(this, new Downloads.Listener() {
+            public void send(JSONObject message) {
+                emit(message);
+            }
+        });
         root = new FrameLayout(this);
         ui = new WebView(this);
         ui.setBackgroundColor(Color.TRANSPARENT);
@@ -238,8 +241,20 @@ public class MainActivity extends Activity {
             double rate = m.getDouble("rate");
             web.evaluateJavascript("document.querySelectorAll('video,audio').forEach(function(v){v.playbackRate=" + rate + "})", null);
             toast("Speed " + rate + "× for media on this page");
-        } else if (type.equals("downloads")) {
-            startSafely(new Intent(DownloadManager.ACTION_VIEW_DOWNLOADS));
+        } else if (type.equals("dlList")) {
+            downloads.list();
+        } else if (type.equals("dlOpen")) {
+            downloads.open(m.getLong("id"));
+        } else if (type.equals("dlScan")) {
+            downloads.scan(m.getLong("id"));
+        } else if (type.equals("dlShare")) {
+            downloads.share(m.getLong("id"));
+        } else if (type.equals("dlDelete")) {
+            downloads.confirmRemove(m.getLong("id"));
+        } else if (type.equals("dlThumb")) {
+            downloads.thumbnail(m.getLong("id"));
+        } else if (type.equals("dlRetry")) {
+            confirmDownload(m.getString("url"), null, null, null);
         } else if (type.equals("private")) {
             if (Build.VERSION.SDK_INT >= 28) startActivity(new Intent(this, PrivateActivity.class));
             else toast("Private windows need Android 9 or newer");
@@ -592,18 +607,10 @@ public class MainActivity extends Activity {
             toast("This kind of download isn't supported yet");
             return;
         }
-        final String name = URLUtil.guessFileName(url, disposition, mime);
+        final String name = Downloads.fileName(url, disposition, mime);
         final Runnable start = new Runnable() {
             public void run() {
-                DownloadManager.Request r = new DownloadManager.Request(Uri.parse(url));
-                String cookie = CookieManager.getInstance().getCookie(url);
-                if (cookie != null) r.addRequestHeader("Cookie", cookie);
-                if (agent != null) r.addRequestHeader("User-Agent", agent);
-                if (mime != null) r.setMimeType(mime);
-                r.setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED);
-                r.setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, name);
-                ((DownloadManager) getSystemService(DOWNLOAD_SERVICE)).enqueue(r);
-                toast("Downloading " + name);
+                downloads.start(url, agent, name, mime);
             }
         };
         String[] needed = Build.VERSION.SDK_INT <= 28
@@ -801,6 +808,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onDestroy() {
         if (root != null) {
+            downloads.close();
             for (Integer id : new ArrayList<Integer>(tabs.keySet())) destroy(id);
             ((ViewGroup) ui.getParent()).removeView(ui);
             ui.destroy();

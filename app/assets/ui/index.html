@@ -24,9 +24,14 @@
   <div class="hero">
     <img src="icon.png" alt="" width="64" height="64">
     <h1>Veyra</h1>
+    <p id="greet"></p>
     <p id="clock"></p>
   </div>
-  <button id="homeSearch" class="pill">Search Google or type a URL</button>
+  <div class="pill">
+    <button id="homeEngine" aria-label="Choose search engine"></button>
+    <button id="homeSearch">Search Google or type a URL</button>
+    <button id="homeMic" class="ib" aria-label="Voice search"></button>
+  </div>
   <div id="tiles"></div>
   <div id="stats" class="card"></div>
 </main>
@@ -59,7 +64,12 @@
 </nav>
 
 <section id="downloads" hidden>
-  <div class="dlhead"><button class="ib" id="dlClose" aria-label="Back"></button><h2>Downloads</h2></div>
+  <div class="dlhead">
+    <button class="ib" id="dlClose" aria-label="Back"></button>
+    <div class="dltitle"><h2>Downloads</h2><small id="dlSummary"></small></div>
+    <button class="ib" id="dlSort" aria-label="Sort"></button>
+  </div>
+  <input id="dlSearch" type="search" placeholder="Search by name or website" aria-label="Search downloads">
   <div id="dlChips"></div>
   <div id="dlList"></div>
 </section>

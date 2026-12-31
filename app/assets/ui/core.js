@@ -5,10 +5,15 @@
     google: { name: 'Google', url: 'https://www.google.com/search?q=' },
     duckduckgo: { name: 'DuckDuckGo', url: 'https://duckduckgo.com/?q=' },
     bing: { name: 'Bing', url: 'https://www.bing.com/search?q=' },
-    brave: { name: 'Brave', url: 'https://search.brave.com/search?q=' }
+    brave: { name: 'Brave', url: 'https://search.brave.com/search?q=' },
+    yahoo: { name: 'Yahoo', url: 'https://search.yahoo.com/search?p=' },
+    yandex: { name: 'Yandex', url: 'https://yandex.com/search/?text=' },
+    ecosia: { name: 'Ecosia', url: 'https://www.ecosia.org/search?q=' },
+    startpage: { name: 'Startpage', url: 'https://www.startpage.com/sp/search?query=' },
+    qwant: { name: 'Qwant', url: 'https://www.qwant.com/?q=' }
   };
   var BANGS = {
-    g: ENGINES.google.url, d: ENGINES.duckduckgo.url,
+    g: ENGINES.google.url, d: ENGINES.duckduckgo.url, y: ENGINES.yahoo.url, ya: ENGINES.yandex.url,
     yt: 'https://m.youtube.com/results?search_query=',
     w: 'https://en.m.wikipedia.org/w/index.php?search=',
     gh: 'https://github.com/search?q=',
@@ -98,8 +103,10 @@
   function display(url) {
     try {
       var u = new URL(url);
-      var q = u.searchParams.get('q');
-      if (q && /(^|\.)(google\.[a-z.]+|bing\.com|duckduckgo\.com|search\.brave\.com)$/.test(u.hostname) && /^\/(search)?$/.test(u.pathname)) return q;
+      for (var k in ENGINES) {
+        var e = new URL(ENGINES[k].url), param = e.search.slice(1, -1);
+        if (hostOf(url) === hostOf(e.href) && u.pathname === e.pathname && u.searchParams.get(param)) return u.searchParams.get(param);
+      }
       return hostOf(url) || url;
     } catch (e) { return url || ''; }
   }

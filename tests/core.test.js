@@ -36,6 +36,7 @@ test('engines, shortcuts, special schemes and empty input', () => {
   assert.strictEqual(C.resolve('!yt lo fi').url, 'https://m.youtube.com/results?search_query=lo%20fi');
   assert.strictEqual(C.resolve('!constructor x').url, 'https://www.google.com/search?q=!constructor%20x');
   assert.strictEqual(C.resolve('mailto:a@b.com').type, 'external');
+  for (const key of Object.keys(C.ENGINES)) assert.strictEqual(C.display(C.resolve('red fox', key).url), 'red fox', key);
   assert.strictEqual(C.resolve('   '), null);
 });
 

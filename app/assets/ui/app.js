@@ -16,7 +16,9 @@
     book: 'M5 4h9a4 4 0 014 4v12H8a3 3 0 01-3-3zM9 9h5M9 13h5', note: 'M5 4h14v16H5zM8 9h8M8 13h8M8 17h4',
     focus: 'M12 3a9 9 0 100 18 9 9 0 000-18zM12 8a4 4 0 100 8 4 4 0 000-8z', qr: 'M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h2v2h-2zM18 18h2v2h-2z',
     link: 'M9 15l6-6M10 6l2-2a4 4 0 016 6l-2 2M14 18l-2 2a4 4 0 01-6-6l2-2', speed: 'M5 18a9 9 0 1114 0M12 13l4-4',
-    translate: 'M4 6h9M8.500 4v2c0 4-2 7-5 8M6 10c1 2 3 4 5 4M13 20l4-9 4 9M14.500 17h5', moon: 'M20 14a8 8 0 01-10-10 8 8 0 1010 10z', plus: 'M12 5v14M5 12h14'
+    translate: 'M4 6h9M8.500 4v2c0 4-2 7-5 8M6 10c1 2 3 4 5 4M13 20l4-9 4 9M14.500 17h5', image: 'M4 5h16v14H4zM4 16l5-5 4 4 3-3 4 4M15.5 9h.01', video: 'M4 6h12v12H4zM16 10l4-2v8l-4-2', audio: 'M9 18V6l10-2v11M9 18a2.5 2 0 11-5 0 2.5 2 0 015 0zM19 15a2.5 2 0 11-5 0 2.5 2 0 015 0z',
+    file: 'M6 3h8l5 5v13H6zM14 3v5h5', app: 'M7 3h10v18H7zM11 18h2', archive: 'M4 4h16v5H4zM6 9v11h12V9M10 13h4', sort: 'M7 5v14M4 16l3 3 3-3M14 7h6M14 12h4M14 17h2', undo: 'M9 7L4 12l5 5M4 12h11a5 5 0 010 10', chevron: 'M9 6l6 6-6 6',
+    moon: 'M20 14a8 8 0 01-10-10 8 8 0 1010 10z', plus: 'M12 5v14M5 12h14'
   };
   function icon(name) { return '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="' + P[name] + '"/></svg>'; }
 
@@ -28,15 +30,16 @@
     b.appendChild(t); if (onClick) b.onclick = onClick; return b;
   }
 
-  var DEFAULTS = { engine: 'google', theme: 'dark', wallpaper: true, barBottom: false, shield: true, js: true, suggest: true, forceDark: false, textZoom: 100, restore: true };
+  var DEFAULTS = { engine: 'google', theme: 'dark', wallpaper: true, barBottom: false, shield: true, js: true, suggest: true, forceDark: false, textZoom: 100, restore: true, allowSites: [] };
   var saved = {};
   try { saved = JSON.parse(N.load() || '{}') || {}; } catch (e) { saved = {}; }
   var isPrivate = N.isPrivate();
   var S = Object.assign({}, DEFAULTS, saved.settings);
   var data = {
     bookmarks: saved.bookmarks || [], history: saved.history || [], notes: saved.notes || {},
-    downloads: saved.downloads || [], blockedTotal: saved.blockedTotal || 0, focus: saved.focus || { until: 0, sites: ['instagram.com', 'facebook.com', 'x.com', 'reddit.com', 'youtube.com'] }
+    trackers: saved.trackers || [], blockedTotal: saved.blockedTotal || 0, focus: saved.focus || { until: 0, sites: ['instagram.com', 'facebook.com', 'x.com', 'reddit.com', 'youtube.com'] }
   };
+  var closed = [];
   var tabs = [], cur = null, seq = Date.now() % 1000000, suggestions = [], suggestFor = '';
 
   function send(type, extra) { N.cmd(JSON.stringify(Object.assign({ type: type }, extra))); }
@@ -63,6 +66,7 @@
     var home = !cur.url, error = !!cur.error;
     $('home').hidden = !home || error;
     $('errorPage').hidden = !error;
+    document.body.classList.toggle('home', home && !error && $('suggest').hidden && $('findbar').hidden);
     var overlay = !$('sheet').hidden || !$('tabs').hidden || !$('suggest').hidden || !$('downloads').hidden;
     var layout = {
       top: S.barBottom ? 0 : 60, bottom: S.barBottom ? 116 : 56,
@@ -76,13 +80,14 @@
     var b = document.body.classList;
     b.toggle('light', S.theme === 'light'); b.toggle('private', isPrivate);
     b.toggle('plain', !S.wallpaper || isPrivate); b.toggle('barBottom', S.barBottom);
-    send('settings', { js: S.js, shield: S.shield, forceDark: S.forceDark, textZoom: S.textZoom, light: S.theme === 'light' && !isPrivate });
+    send('settings', { allowSites: S.allowSites, js: S.js, shield: S.shield, forceDark: S.forceDark, textZoom: S.textZoom, light: S.theme === 'light' && !isPrivate });
     $('homeSearch').textContent = isPrivate ? 'Private search' : 'Search ' + Core.ENGINES[S.engine].name + ' or type a URL';
+    $('homeEngine').textContent = Core.ENGINES[S.engine].name.charAt(0);
     lastLayout = ''; sync();
   }
 
   /* ---------- tabs ---------- */
-  function makeTab(url, title) { return { id: ++seq, url: url || '', title: title || '', progress: 100, loading: false, canBack: false, canForward: false, blocked: 0, live: false, desktop: false }; }
+  function makeTab(url, title) { return { id: ++seq, url: url || '', title: title || '', progress: 100, loading: false, canBack: false, canForward: false, blocked: 0, live: false, desktop: false, hits: {}, used: {} }; }
   function addTab(url, background) {
     var t = makeTab(); tabs.push(t);
     if (background) { t.url = url; t.title = Core.hostOf(url); render(); persist(); toast('Opened in a new tab'); }
@@ -97,6 +102,7 @@
   function closeTab(t) {
     var i = tabs.indexOf(t); if (i < 0) return;
     tabs.splice(i, 1); send('close', { id: t.id });
+    if (t.url && !isPrivate) { closed.push({ url: t.url, title: t.title }); closed.splice(0, closed.length - 10); }
     if (!tabs.length) tabs.push(makeTab());
     if (cur === t) { var open = !$('tabs').hidden; select(tabs[Math.min(i, tabs.length - 1)]); if (open) showTabs(); }
     else { render(); persist(); if (!$('tabs').hidden) showTabs(); }
@@ -112,7 +118,7 @@
     return Date.now() < data.focus.until && data.focus.sites.some(function (s) { return h === s || h.endsWith('.' + s); });
   }
   function load(url, guessed) {
-    cur.url = url; cur.error = null; cur.paused = false; cur.title = Core.hostOf(url); cur.guessed = !!guessed; cur.blocked = 0;
+    cur.url = url; cur.error = null; cur.paused = false; cur.title = Core.hostOf(url); cur.guessed = !!guessed; cur.blocked = 0; cur.hits = {}; cur.used = {}; cur.reader = false; cur.speed = 0;
     if (focusBlocked(url)) { cur.error = 'Focus mode is on, so this site is paused.'; cur.paused = true; cur.live = false; send('close', { id: cur.id }); render(); persist(); return; }
     cur.live = true; cur.loading = true; cur.progress = 8;
     send('load', { id: cur.id, url: url, desktop: cur.desktop });
@@ -150,22 +156,23 @@
     var box = $('tiles'); box.textContent = '';
     var list = data.bookmarks.slice(0, 8).map(function (b) { return [b.title || Core.hostOf(b.url), b.url]; });
     var counts = {};
-    data.history.forEach(function (h) { var o = new URL(h.url).origin + '/'; counts[o] = (counts[o] || 0) + 1; });
+    data.history.forEach(function (h) { if (Core.display(h.url) !== Core.hostOf(h.url)) return; var o = new URL(h.url).origin + '/'; counts[o] = (counts[o] || 0) + 1; });
     Object.keys(counts).sort(function (a, b) { return counts[b] - counts[a]; }).forEach(function (o) { list.push([Core.hostOf(o), o]); });
     list = list.concat(STARTERS);
     var seen = {};
     if (isPrivate) list = [];
     list.filter(function (x) { var k = Core.hostOf(x[1]); if (seen[k]) return false; seen[k] = 1; return true; }).slice(0, 8).forEach(function (x) {
-      var b = el('button', 'tile'); b.appendChild(el('i', null, (x[0] || '?').charAt(0).toUpperCase())); b.appendChild(el('span', null, x[0]));
+      var b = el('button', 'tile'), letter = el('i', null, (x[0] || '?').charAt(0).toUpperCase()); letter.style.color = 'hsl(' + hue(Core.hostOf(x[1])) + ' 85% var(--tint))'; b.appendChild(letter); b.appendChild(el('span', null, x[0]));
       b.onclick = function () { load(x[1]); }; box.appendChild(b);
     });
     var st = $('stats'); st.textContent = '';
     var mins = Math.ceil((data.focus.until - Date.now()) / 60000);
-    var cells = isPrivate ? [['Private', 'no history or saved tabs']] : [[data.blockedTotal, 'trackers blocked'], [data.bookmarks.length, 'bookmarks']];
+    var cells = isPrivate ? [['Private', 'no history or saved tabs']] : [[data.blockedTotal, 'trackers blocked ›', trackerPage], [data.bookmarks.length, 'bookmarks ›', function () { listPage('Bookmarks', 'bookmarks'); }]];
     if (mins > 0) cells.push([mins + 'm', 'focus left']);
-    cells.forEach(function (c) { var d = el('div'); d.appendChild(el('b', null, String(c[0]))); d.appendChild(el('small', null, c[1])); st.appendChild(d); });
+    cells.forEach(function (c) { var d = el(c[2] ? 'button' : 'div'); if (c[2]) d.onclick = c[2]; d.appendChild(el('b', null, String(c[0]))); d.appendChild(el('small', null, c[1])); st.appendChild(d); });
   }
-  function tick() { $('clock').textContent = new Date().toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' }); }
+  function hue(text) { var h = 0; for (var i = 0; i < text.length; i++) h = (h * 31 + text.charCodeAt(i)) % 360; return h; }
+  function tick() { var hr = new Date().getHours(); $('greet').textContent = hr < 5 ? 'Good night' : hr < 12 ? 'Good morning' : hr < 17 ? 'Good afternoon' : 'Good evening'; $('clock').textContent = new Date().toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' }); }
 
   /* ---------- suggestions ---------- */
   function openSuggest() { closeSheet(); closeFind(); $('suggest').hidden = false; drawSuggest(); sync(); }
@@ -196,10 +203,17 @@
     $('sheet').hidden = false; $('scrim').hidden = false; sync();
   }
   function closeSheet() { dlDetail = null; $('sheet').hidden = true; $('scrim').hidden = true; sync(); }
+  var tapped = false;
   function act(grid, ic, label, fn, opts) {
-    var b = el('button', 'act' + (opts && opts.on ? ' on' : '')); b.innerHTML = icon(ic); b.appendChild(el('span', null, label));
-    b.disabled = !!(opts && opts.off); b.onclick = function () { closeSheet(); fn(); }; grid.appendChild(b);
+    var b = el('button', 'act' + (opts && opts.on ? ' on' : '')), dot = el('i'); dot.innerHTML = icon(ic); b.appendChild(dot); b.appendChild(el('span', null, label));
+    b.disabled = !!(opts && opts.off);
+    b.onclick = function () {
+      if (tapped) return; tapped = true; b.classList.add('on');
+      setTimeout(function () { tapped = false; closeSheet(); fn(); }, 170); // long enough to see it turn blue
+    };
+    grid.appendChild(b);
   }
+  function translated() { return /(^|\.)translate\.goog$|^translate\.google\./.test(Core.hostOf(cur.url)); }
   function isMarked() { return data.bookmarks.some(function (b) { return b.url === cur.url; }); }
   function toggleMark() {
     if (isPrivate) return toast('Bookmarks can’t be changed in a private window');
@@ -212,6 +226,7 @@
     openSheet(cur.url ? Core.hostOf(cur.url) : 'Veyra', function (body) {
       var g = el('div', 'grid'), none = !cur.url || !!cur.error;
       act(g, 'plus', 'New tab', function () { addTab(); });
+      act(g, 'undo', 'Reopen tab', function () { var c = closed.pop(); if (c) addTab(c.url); }, { off: !closed.length });
       act(g, 'mask', 'Private window', function () { send('private'); }, { off: isPrivate });
       act(g, 'star', 'Bookmarks', function () { listPage('Bookmarks', 'bookmarks'); });
       act(g, 'clock', 'History', function () { listPage('History', 'history'); });
@@ -221,12 +236,12 @@
       act(g, 'desktop', 'Desktop site', function () { cur.desktop = !cur.desktop; load(cur.url); }, { off: none, on: cur.desktop });
       act(g, 'share', 'Share', function () { send('share', { text: Core.cleanUrl(cur.url) }); }, { off: none });
       act(g, 'link', 'Copy clean link', function () { send('copy', { text: Core.cleanUrl(cur.url) }); toast('Copied without trackers'); }, { off: none });
-      act(g, 'qr', 'QR code', qrPage, { off: none });
+      act(g, 'qr', 'QR code', function () { cur.used.qr = true; qrPage(); }, { off: none, on: cur.used.qr });
       act(g, 'print', 'Print / PDF', function () { send('print'); }, { off: none });
-      act(g, 'book', 'Reader', function () { send('reader'); }, { off: none });
-      act(g, 'translate', 'Translate', function () { load('https://translate.google.com/translate?sl=auto&tl=en&u=' + encodeURIComponent(cur.url)); }, { off: none });
+      act(g, 'book', 'Reader', function () { if (cur.reader) { cur.reader = false; send('reload'); } else { cur.reader = true; send('reader'); } }, { off: none, on: cur.reader });
+      act(g, 'translate', 'Translate', function () { if (translated()) { if (cur.canBack) send('back'); } else load('https://translate.google.com/translate?sl=auto&tl=en&u=' + encodeURIComponent(cur.url)); }, { off: none, on: !none && translated() });
       act(g, 'note', 'Page notes', notePage, { off: none, on: !!data.notes[Core.hostOf(cur.url)] });
-      act(g, 'speed', 'Video speed', speedPage, { off: none });
+      act(g, 'speed', 'Video speed', speedPage, { off: none, on: cur.speed > 0 && cur.speed !== 1 });
       act(g, 'focus', 'Focus mode', focusPage, { on: Date.now() < data.focus.until });
       act(g, 'moon', 'Dark pages', function () { S.forceDark = !S.forceDark; applySettings(); persist(); if (cur.url) send('reload'); }, { on: S.forceDark });
       act(g, 'gear', 'Settings', settingsPage);
@@ -238,8 +253,12 @@
   function listPage(title, key) {
     openSheet(title, function (body) {
       if (!data[key].length) body.appendChild(el('p', 'hint', key === 'history' ? 'Pages you visit appear here.' : 'Tap Bookmark in the menu to save a page.'));
-      data[key].slice(0, 200).forEach(function (e, i) {
-        var row = el('div'); row.style.display = 'flex';
+      else {
+        var find = el('input', 'filter'); find.type = 'search'; find.placeholder = 'Search ' + title.toLowerCase(); body.appendChild(find);
+        find.oninput = function () { var q = find.value.toLowerCase(); body.querySelectorAll('.row-item').forEach(function (r) { r.hidden = r.textContent.toLowerCase().indexOf(q) < 0; }); };
+      }
+      data[key].slice(0, 500).forEach(function (e, i) {
+        var row = el('div', 'row-item');
         var it = item(key === 'history' ? 'clock' : 'star', e.title || e.url, e.url, function () { closeSheet(); load(e.url); }); it.style.flex = '1'; it.style.minWidth = '0';
         var x = el('button', 'ib'); x.innerHTML = icon('close'); x.setAttribute('aria-label', 'Remove');
         x.onclick = function () { if (isPrivate) return; data[key].splice(i, 1); persist(); listPage(title, key); };
@@ -272,7 +291,7 @@
           b.appendChild(el('p', 'pad', 'This signs you out of websites. Bookmarks and notes stay.'));
           var row = el('div', 'row pad'), yes = el('button', 'btn', 'Clear data'), no = el('button', 'btn ghost', 'Cancel');
           yes.onclick = function () {
-            data.history = []; data.blockedTotal = 0; closeSheet();
+            data.history = []; data.blockedTotal = 0; data.trackers = []; closed = []; closeSheet();
             tabs.forEach(function (t) { send('close', { id: t.id }); }); tabs = [makeTab()]; send('clear'); select(tabs[0]); flush(); toast('Browsing data cleared');
           };
           no.onclick = closeSheet; row.appendChild(yes); row.appendChild(no); b.appendChild(row);
@@ -300,7 +319,7 @@
   function speedPage() {
     openSheet('Video speed', function (body) {
       var g = el('div', 'grid');
-      [0.5, 1, 1.25, 1.5, 1.75, 2, 2.5, 3].forEach(function (r) { act(g, 'speed', r + '×', function () { send('speed', { rate: r }); }); });
+      [0.5, 1, 1.25, 1.5, 1.75, 2, 2.5, 3].forEach(function (r) { act(g, 'speed', r + '×', function () { cur.speed = r; send('speed', { rate: r }); }, { on: r === (cur.speed || 1) }); });
       body.appendChild(g);
     });
   }
@@ -319,12 +338,69 @@
       body.appendChild(row);
     });
   }
+  function logTracker(host, site) {
+    var hit = null;
+    for (var i = 0; i < data.trackers.length; i++) if (data.trackers[i].host === host && data.trackers[i].site === site) { hit = data.trackers.splice(i, 1)[0]; break; }
+    hit = hit || { host: host, site: site, count: 0 };
+    hit.count++; hit.at = Date.now(); data.trackers.unshift(hit);
+    if (data.trackers.length > 400) data.trackers.length = 400;
+    persist();
+  }
+  function times(n) { return n + (n === 1 ? ' time' : ' times'); }
+  var trackerView = 'site';
+  function trackerPage() {
+    openSheet('Blocked trackers', function (body) {
+      var seg = el('div', 'seg');
+      [['site', 'By website'], ['host', 'By tracker']].forEach(function (o) {
+        var b = el('button', 'chip' + (trackerView === o[0] ? ' on' : ''), o[1]); b.onclick = function () { trackerView = o[0]; trackerPage(); }; seg.appendChild(b);
+      });
+      body.appendChild(seg);
+      if (!data.trackers.length) { body.appendChild(el('p', 'hint', 'Nothing recorded yet. When Veyra blocks a tracker, you’ll see which website asked for it.')); return; }
+      var other = trackerView === 'site' ? 'host' : 'site', groups = {};
+      data.trackers.forEach(function (h) { var g = groups[h[trackerView]] = groups[h[trackerView]] || { total: 0, rows: [] }; g.total += h.count; g.rows.push(h); });
+      Object.keys(groups).sort(function (a, b) { return groups[b].total - groups[a].total; }).forEach(function (name) {
+        var g = groups[name], d = el('details', 'group'), s = el('summary'), t = el('div', 't');
+        t.appendChild(el('div', null, name || 'Unknown site'));
+        t.appendChild(el('small', null, trackerView === 'site' ? g.rows.length + (g.rows.length === 1 ? ' tracker' : ' trackers') : 'Asked for by ' + g.rows.length + (g.rows.length === 1 ? ' website' : ' websites')));
+        s.appendChild(t); s.appendChild(el('b', null, String(g.total))); d.appendChild(s);
+        g.rows.sort(function (a, b) { return b.count - a.count; }).forEach(function (h) {
+          var line = el('p'); line.appendChild(el('span', null, (trackerView === 'site' ? '' : 'on ') + (h[other] || 'unknown site'))); line.appendChild(el('small', null, times(h.count))); d.appendChild(line);
+        });
+        body.appendChild(d);
+      });
+    });
+  }
   function shieldPage() {
     if (!cur.url) { $('url').focus(); return; }
-    openSheet(Core.hostOf(cur.url), function (body) {
-      var secure = /^https:/.test(cur.url);
+    var site = Core.hostOf(cur.url);
+    openSheet(site, function (body) {
+      var secure = /^https:/.test(cur.url), allowed = S.allowSites.indexOf(site) >= 0;
       body.appendChild(item(secure ? 'shield' : 'globe', secure ? 'Connection uses HTTPS' : 'Connection is not secure', secure ? 'Data to this site is encrypted' : 'Don’t enter passwords or card details'));
-      body.appendChild(item('shield', cur.blocked + ' trackers blocked on this page', S.shield ? 'Blocking is on. Change it in Settings.' : 'Blocking is off'));
+      body.appendChild(el('p', 'label', cur.blocked + ' blocked on this page'));
+      Object.keys(cur.hits).sort(function (a, b) { return cur.hits[b] - cur.hits[a]; }).forEach(function (h) {
+        body.appendChild(item('shield', h, 'Requested by ' + site + ' · ' + times(cur.hits[h])));
+      });
+      if (S.shield) field(body, 'Block trackers on this site', (function () {
+        var c = el('input'); c.type = 'checkbox'; c.checked = !allowed;
+        c.onchange = function () {
+          S.allowSites = S.allowSites.filter(function (x) { return x !== site; });
+          if (!c.checked) S.allowSites.push(site);
+          applySettings(); persist(); send('reload'); closeSheet();
+        };
+        return c;
+      })());
+      else body.appendChild(el('p', 'pad muted', 'Blocking is turned off in Settings.'));
+      var row = el('div', 'row pad'), all = el('button', 'btn ghost', 'All blocked trackers'); all.onclick = trackerPage; row.appendChild(all); body.appendChild(row);
+    });
+  }
+
+  function engineSheet() {
+    openSheet('Search with', function (body) {
+      Object.keys(Core.ENGINES).forEach(function (k) {
+        var b = item('search', Core.ENGINES[k].name, null, function () { S.engine = k; applySettings(); persist(); closeSheet(); });
+        if (k === S.engine) b.classList.add('chosen');
+        body.appendChild(b);
+      });
     });
   }
 
@@ -370,30 +446,55 @@
     clearInterval(dlTimer); dlTimer = setInterval(function () { send('dlList'); }, 1500);
   }
   function closeDownloads() { if ($('downloads').hidden) return; $('downloads').hidden = true; clearInterval(dlTimer); dlDetail = null; sync(); }
+  var KIND_ICON = { Images: 'image', Videos: 'video', Audio: 'audio', Documents: 'file', Apps: 'app', Archives: 'archive', Other: 'file', All: 'down' };
+  var SORTS = ['Newest', 'Largest', 'Name'], dlSort = 0, dlQuery = '';
   function preview(f) {
-    var p = el('div', 'thumb', thumbs[f.id] ? '' : (f.name.indexOf('.') > 0 ? f.name.split('.').pop() : '?').slice(0, 4).toUpperCase());
+    var kind = kindOf(f), p = el('div', 'thumb k-' + kind);
     if (thumbs[f.id]) p.style.backgroundImage = 'url(' + thumbs[f.id] + ')';
-    else if (f.status === 'done' && !(f.id in thumbs) && /^(Images|Videos)$/.test(kindOf(f))) { thumbs[f.id] = ''; send('dlThumb', { id: f.id }); }
+    else {
+      p.innerHTML = icon(KIND_ICON[kind]); p.appendChild(el('small', null, (f.name.indexOf('.') > 0 ? f.name.split('.').pop() : '').slice(0, 4).toUpperCase()));
+      if (f.status === 'done' && !(f.id in thumbs) && /^(Images|Videos)$/.test(kind)) { thumbs[f.id] = ''; send('dlThumb', { id: f.id }); }
+    }
     return p;
+  }
+  function day(time) {
+    var midnight = new Date(); midnight.setHours(0, 0, 0, 0);
+    return time >= midnight ? 'Today' : time >= midnight - 86400000 ? 'Yesterday' : 'Earlier';
+  }
+  function quick(f) {
+    var apk = /\.apk$/i.test(f.name);
+    var o = f.status === 'running' ? ['Cancel', 'dlDelete', { id: f.id }] : f.status === 'failed' ? ['Retry', 'dlRetry', { url: f.url }] : [apk ? 'Install' : 'Open', 'dlOpen', { id: f.id }];
+    var b = el('button', 'quick', o[0]); b.onclick = function () { send(o[1], o[2]); }; return b;
   }
   function drawDownloads() {
     var chips = $('dlChips'), box = $('dlList'); chips.textContent = ''; box.textContent = '';
+    var total = files.reduce(function (n, f) { return n + (f.status === 'done' && f.size > 0 ? f.size : 0); }, 0);
+    var risky = files.filter(function (f) { return f.check && f.check.level === 2; }).length;
+    $('dlSummary').textContent = files.length + (files.length === 1 ? ' file' : ' files') + ' · ' + bytes(total) + (risky ? ' · ' + risky + ' dangerous' : '') + ' · ' + SORTS[dlSort];
     ['All'].concat(Object.keys(KINDS), ['Other']).forEach(function (k) {
       var n = files.filter(function (f) { return k === 'All' || kindOf(f) === k; }).length;
-      var c = el('button', 'chip' + (k === dlFilter ? ' on' : ''), k + (n ? ' ' + n : ''));
+      var c = el('button', 'chip' + (k === dlFilter ? ' on' : '')); c.innerHTML = icon(KIND_ICON[k]); c.appendChild(el('span', null, k + (n ? ' ' + n : '')));
       c.onclick = function () { dlFilter = k; drawDownloads(); }; chips.appendChild(c);
     });
-    var shown = files.filter(function (f) { return dlFilter === 'All' || kindOf(f) === dlFilter; }).sort(function (a, b) { return b.time - a.time || b.id - a.id; });
-    if (!shown.length) box.appendChild(el('p', 'hint', 'Files you download in Veyra appear here.'));
+    var shown = files.filter(function (f) {
+      return (dlFilter === 'All' || kindOf(f) === dlFilter) && (f.name + ' ' + f.url).toLowerCase().indexOf(dlQuery) >= 0;
+    }).sort(function (a, b) { return dlSort === 1 ? b.size - a.size : dlSort === 2 ? a.name.localeCompare(b.name) : b.time - a.time || b.id - a.id; });
+    if (!shown.length) {
+      var empty = el('div', 'empty'); empty.innerHTML = icon(KIND_ICON[dlFilter]);
+      empty.appendChild(el('p', null, dlQuery ? 'No files match your search.' : 'Files you download in Veyra appear here.')); box.appendChild(empty);
+    }
+    var last = '';
     shown.forEach(function (f) {
-      var row = el('button', 'dl'), t = el('div', 't'), v = verdict(f);
-      row.appendChild(preview(f));
+      if (dlSort === 0 && day(f.time) !== last) { last = day(f.time); box.appendChild(el('h3', 'day', last)); }
+      var row = el('div', 'dl'), main = el('button', 'main'), t = el('div', 't'), v = verdict(f);
+      main.appendChild(preview(f));
       t.appendChild(el('div', 'name', f.name));
       var meta = el('small', null, f.status === 'running' ? bytes(f.done) + (f.size > 0 ? ' of ' + bytes(f.size) : '') : bytes(f.size) + ' · ' + new Date(f.time).toLocaleDateString([], { day: 'numeric', month: 'short' }));
       meta.appendChild(el('span', 'badge ' + v[0], v[1])); t.appendChild(meta);
       t.appendChild(el('small', 'from', f.url));
       if (f.status === 'running') { var bar = el('i', 'bar'), fill = el('b'); fill.style.width = (f.size > 0 ? 100 * f.done / f.size : 10) + '%'; bar.appendChild(fill); t.appendChild(bar); }
-      row.appendChild(t); row.onclick = function () { detail(f.id); }; box.appendChild(row);
+      main.appendChild(t); main.onclick = function () { detail(f.id); };
+      row.appendChild(main); row.appendChild(quick(f)); box.appendChild(row);
     });
   }
   function detail(id) {
@@ -428,7 +529,8 @@
   var on = {
     state: function (m) {
       var t = byId(m.id); if (!t || !t.url) return;
-      if (m.url && /^(https?:|about:)/.test(m.url)) t.url = m.url;
+      if (m.url && /^(https?:|about:)/.test(m.url)) { if (m.url !== t.url) { t.used = {}; t.reader = false; t.speed = 0; } t.url = m.url; }
+      if (m.loading === true && m.url) { t.reader = false; t.speed = 0; }
       if (m.title) t.title = m.title;
       ['loading', 'progress', 'canBack', 'canForward'].forEach(function (k) { if (k in m) t[k] = m[k]; });
       if (t === cur) render();
@@ -440,7 +542,15 @@
       data.history.unshift({ url: m.url, title: m.title || Core.hostOf(m.url), at: Date.now() });
       data.history.length = Math.min(data.history.length, 500); persist();
     },
-    blocked: function (m) { var t = byId(m.id); if (!t) return; var d = m.count - t.blocked; t.blocked = m.count; if (d > 0) data.blockedTotal += d; if (t === cur) render(); },
+    blocked: function (m) {
+      var t = byId(m.id); if (!t) return;
+      if (!m.count) { t.blocked = 0; t.hits = {}; }
+      else if (m.host) {
+        t.blocked = m.count; t.hits[m.host] = (t.hits[m.host] || 0) + 1; data.blockedTotal++;
+        logTracker(m.host, String(m.page || Core.hostOf(t.url)).replace(/^www\./, ''));
+      }
+      if (t === cur) render();
+    },
     error: function (m) { var t = byId(m.id); if (!t) return; t.error = m.text; t.loading = false; if (t === cur) render(); },
     slept: function (m) { var t = byId(m.id); if (t) { t.live = false; t.canBack = t.canForward = false; } },
     open: function (m) {
@@ -495,7 +605,7 @@
   };
   $('form').onsubmit = function (e) { e.preventDefault(); go($('url').value); };
   $('suggest').onpointerdown = function (e) { e.preventDefault(); }; // keep the keyboard up while choosing
-  $('homeSearch').onclick = function () { $('url').focus(); };
+  $('homeSearch').onclick = function () { openSuggest(); $('url').focus(); };
   $('retry').onclick = function () { load(cur.url); };
   $('tryHttp').onclick = function () { load(cur.url.replace(/^https:/, 'http:')); };
   $('scrim').onclick = closeSheet; $('sheetClose').onclick = closeSheet;
@@ -507,6 +617,10 @@
   $('findPrev').onclick = function () { send('findNext', { forward: false }); };
   $('findClose').onclick = closeFind;
   $('dlClose').innerHTML = icon('back'); $('dlClose').onclick = closeDownloads;
+  $('dlSort').innerHTML = icon('sort'); $('dlSort').onclick = function () { dlSort = (dlSort + 1) % SORTS.length; drawDownloads(); };
+  $('dlSearch').oninput = function () { dlQuery = this.value.trim().toLowerCase(); drawDownloads(); };
+  $('homeMic').innerHTML = icon('mic'); $('homeMic').onclick = function () { send('voice'); };
+  $('homeEngine').onclick = engineSheet;
 
   (S.restore && !isPrivate ? saved.tabs || [] : []).forEach(function (t) { tabs.push(makeTab(t.url, t.title)); });
   if (!tabs.length) tabs.push(makeTab());

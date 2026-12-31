@@ -37,6 +37,10 @@ Icon: two ribbons forming a V with a guiding star. Icon and wallpapers are gener
 | Gemini / auto browse | No |
 | Tab groups, vertical tabs, extensions | No |
 
+## Search engines and trackers
+Google, DuckDuckGo, Bing, Brave, Yahoo, Yandex, Ecosia, Startpage and Qwant.
+Blocked trackers are listed by website and by tracker, and blocking can be turned off for one site.
+
 ## Downloads and file check
 The downloads screen lists files downloaded through Veyra, with type filters, previews, the source link and APK install.
 Each file is checked on the phone for zip bombs (size ratio, overlapping or lying entries, nested archives), programs

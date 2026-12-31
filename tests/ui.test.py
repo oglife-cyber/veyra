@@ -40,8 +40,14 @@ with sync_playwright() as p:
         page.wait_for_timeout(300)
         page.screenshot(path=f"{SHOTS}/{name}.png")
 
-    def type_go(text):
+    def address():
+        if page.is_hidden("#url"):
+            assert page.is_hidden("#top")
+            page.click("#homeSearch")
         page.click("#url")
+
+    def type_go(text):
+        address()
         page.fill("#url", text)
         page.press("#url", "Enter")
         return last("load")
@@ -53,7 +59,10 @@ with sync_playwright() as p:
     def menu(label):
         page.click("#menuBtn")
         page.click(f"#sheet .act:text-is('{label}'), #sheet .act:has(span:text-is('{label}'))")
+        assert "on" in page.locator(f"#sheet .act:has(span:text-is('{label}'))").first.get_attribute("class")
+        page.wait_for_timeout(350)
 
+    assert page.is_hidden("#top") and page.locator("#homeSearch").is_visible()
     shot("01-home")
     for text, want in [("github.com", "https://github.com/"), ("red pandas", "https://www.google.com/search?q=red%20pandas"),
                        ("localhost:8080", "http://localhost:8080/")]:
@@ -62,13 +71,13 @@ with sync_playwright() as p:
         finish(load, text)
     assert last("layout")["page"] is True
 
-    page.click("#url"); page.fill("#url", "git"); emit(type="suggestions", q="git", list=["git commands", "github"])
+    address(); page.fill("#url", "git"); emit(type="suggestions", q="git", list=["git commands", "github"])
     page.fill("#url", "git"); shot("02-suggestions")
     assert "github.com" in page.inner_text("#suggest")
     page.fill("#url", "12*(3+4)"); assert "= 84" in page.inner_text("#suggest")
     emit(type="back"); assert page.is_hidden("#suggest")
 
-    page.click("#url"); page.fill("#url", "flipkart.com"); assert "https://flipkart.com/" in page.inner_text("#suggest"); shot("02b-url-without-https"); emit(type="back")
+    address(); page.fill("#url", "flipkart.com"); assert "https://flipkart.com/" in page.inner_text("#suggest"); shot("02b-url-without-https"); emit(type="back")
     page.click("#menuBtn"); shot("03-menu"); page.click("#sheetClose")
     menu("Bookmark"); assert last("toast")["text"] == "Bookmarked"
     menu("QR code"); assert page.locator("#sheet .qr svg").count() == 1; shot("04-qr"); page.click("#sheetClose")
@@ -82,7 +91,7 @@ with sync_playwright() as p:
 
     menu("Focus mode"); page.click("#sheet .btn:has-text('25 minutes')")
     n = len([c for c in page.evaluate("cmds") if c["type"] == "load"])
-    page.click("#url"); page.fill("#url", "instagram.com"); page.press("#url", "Enter")
+    address(); page.fill("#url", "instagram.com"); page.press("#url", "Enter")
     assert len([c for c in page.evaluate("cmds") if c["type"] == "load"]) == n
     assert "Focus mode" in page.inner_text("#errorPage"); shot("08-focus")
     page.click("#homeBtn"); menu("Focus mode"); page.click("#sheet .btn:has-text('End focus')")
@@ -93,6 +102,28 @@ with sync_playwright() as p:
     # untrusted page titles must stay text
     load = type_go("example.com"); finish(load, "<img src=x onerror=window.pwned=1>")
     page.click("#homeBtn"); menu("History"); assert page.evaluate("window.pwned") is None; page.click("#sheetClose")
+
+    # search engines
+    page.click("#homeBtn"); page.click("#homeEngine"); shot("13-engines")
+    for name, want in [("Yahoo", "https://search.yahoo.com/search?p=red%20fox"), ("Yandex", "https://yandex.com/search/?text=red%20fox")]:
+        if page.is_hidden("#sheet"):
+            page.click("#homeBtn"); page.click("#homeEngine")
+        page.click(f"#sheet .item:has-text('{name}')"); assert name in page.inner_text("#homeSearch")
+        load = type_go("red fox"); assert load["url"] == want, load; finish(load, "red fox")
+        assert page.input_value("#url") == "red fox"
+    page.click("#homeBtn"); page.click("#homeEngine"); page.click("#sheet .item:has-text('Google')")
+
+    # trackers: which site asked for what
+    load = type_go("news.example.com"); finish(load, "News")
+    for i, host in enumerate(["stats.g.doubleclick.net", "stats.g.doubleclick.net", "www.google-analytics.com"]):
+        emit(type="blocked", id=load["id"], count=i + 1, host=host, page="news.example.com")
+    page.click("#shield"); assert "Requested by news.example.com" in page.inner_text("#sheet"); shot("14-site-trackers")
+    page.click("#sheet input[type=checkbox]"); assert last("settings")["allowSites"] == ["news.example.com"]
+    page.click("#homeBtn"); page.click("#stats button:has-text('trackers')")
+    page.click("#sheet summary:has-text('news.example.com')")
+    assert "stats.g.doubleclick.net" in page.inner_text("#sheet"); shot("15-trackers")
+    page.click("#sheet .chip:has-text('By tracker')"); assert "Asked for by 1 website" in page.inner_text("#sheet")
+    page.click("#sheetClose")
 
     # downloads screen: every type, source link, verdicts and actions
     menu("Downloads"); assert last("dlList") is not None
@@ -108,7 +139,9 @@ with sync_playwright() as p:
     assert "https://files.example.com/get/game.apk" in page.inner_text("#dlList"); shot("10-downloads")
     page.click(".chip:has-text('Apps')"); assert page.locator(".dl").count() == 1
     page.click(".dl"); shot("11-apk-detail"); page.click("#sheet .btn:text-is('Install')"); assert last("dlOpen")["id"] == 4
-    page.click(".chip:has-text('All')"); page.click(".dl:has-text('bomb.zip')"); assert "zip bomb" in page.inner_text("#sheet"); shot("12-bomb-detail")
+    page.click(".chip:has-text('All')"); page.fill("#dlSearch", "holiday"); assert page.locator(".dl").count() == 1; page.fill("#dlSearch", "")
+    page.click(".dl:has-text('notes.pdf') .quick"); assert last("dlOpen")["id"] == 3
+    page.click(".dl:has-text('bomb.zip')"); assert "zip bomb" in page.inner_text("#sheet"); shot("12-bomb-detail")
     emit(type="back"); emit(type="back"); assert page.is_hidden("#downloads")
 
     # restart restores tabs; a private window records nothing
@@ -119,7 +152,7 @@ with sync_playwright() as p:
     assert last("load") is None
     load = type_go("secret.org"); finish(load, "secret"); page.wait_for_timeout(400)
     assert page.evaluate("localStorage.getItem('s')") == before
-    page.click("#url"); page.fill("#url", "quiet words"); page.wait_for_timeout(400); assert last("suggest") is None
+    address(); page.fill("#url", "quiet words"); page.wait_for_timeout(400); assert last("suggest") is None
     emit(type="back"); page.click("#homeBtn"); shot("09-private")
     b.close()
 assert not errors, errors

@@ -50,8 +50,10 @@ import java.net.HttpURLConnection;
 import java.net.URL;
 import java.net.URLEncoder;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * The shell. One WebView draws Veyra's own interface (local files only, with the bridge);
@@ -68,6 +70,7 @@ public class MainActivity extends Activity {
     private Downloads downloads;
     private int currentId;
     private boolean lightTheme; // theme the window was created with
+    private volatile Set<String> allowedSites = new HashSet<String>(); // sites with blocking turned off
     private boolean uiReady, js = true, shield = true, forceDark = false, light = false;
     private int textZoom = 100;
     private ValueCallback<Uri[]> fileCallback;
@@ -188,6 +191,10 @@ public class MainActivity extends Activity {
         } else if (type.equals("settings")) {
             js = m.getBoolean("js");
             shield = m.getBoolean("shield");
+            Set<String> allowed = new HashSet<String>();
+            JSONArray sites = m.getJSONArray("allowSites");
+            for (int i = 0; i < sites.length(); i++) allowed.add(sites.getString(i));
+            allowedSites = allowed;
             forceDark = m.getBoolean("forceDark");
             textZoom = m.getInt("textZoom");
             light = m.getBoolean("light");
@@ -418,11 +425,14 @@ public class MainActivity extends Activity {
             @Override
             public WebResourceResponse shouldInterceptRequest(WebView v, WebResourceRequest r) {
                 if (!shield || r.isForMainFrame()) return null;
-                if (!Blocklist.shouldBlock(r.getUrl().getHost(), t.pageHost)) return null;
+                final String page = t.pageHost;
+                if (page != null && allowedSites.contains(page.startsWith("www.") ? page.substring(4) : page)) return null;
+                final String from = r.getUrl().getHost();
+                if (!Blocklist.shouldBlock(from, page)) return null;
                 final int count = ++t.blocked;
                 runOnUiThread(new Runnable() {
                     public void run() {
-                        emit(msg("blocked", "id", id, "count", count));
+                        emit(msg("blocked", "id", id, "count", count, "host", from, "page", page == null ? "" : page));
                     }
                 });
                 return new WebResourceResponse("text/plain", "utf-8", new ByteArrayInputStream(new byte[0]));

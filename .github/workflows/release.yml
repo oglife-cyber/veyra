@@ -1,0 +1,55 @@
+name: veyra
+
+on:
+  push:
+    branches: [main, master]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency: veyra-release
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Install Android build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y aapt apksigner zipalign dalvik-exchange android-sdk-platform-23 zip
+
+      - name: Test
+        run: |
+          node --test tests/core.test.js
+          mkdir -p "$RUNNER_TEMP/bt"
+          javac -d "$RUNNER_TEMP/bt" app/src/app/veyra/Blocklist.java tests/BlocklistTest.java
+          java -cp "$RUNNER_TEMP/bt" BlocklistTest
+
+      - name: Build APK
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASS: ${{ secrets.KEYSTORE_PASS }}
+        run: |
+          export VERSION_CODE=$((GITHUB_RUN_NUMBER + 1))
+          export VERSION_NAME="1.0.$GITHUB_RUN_NUMBER"
+          NOTE="Signed with the Veyra release key."
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/veyra.jks"
+            export KEYSTORE="$RUNNER_TEMP/veyra.jks"
+          else
+            unset KEYSTORE_PASS
+            NOTE="Signed with a temporary key: uninstall any older Veyra before installing. Add the KEYSTORE_BASE64 and KEYSTORE_PASS secrets to fix this."
+          fi
+          ./build.sh
+          (cd dist && sha256sum veyra.apk > veyra.apk.sha256)
+          printf 'Veyra %s\n\n%s\n' "$VERSION_NAME" "$NOTE" > "$RUNNER_TEMP/notes.md"
+
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "v1.0.$GITHUB_RUN_NUMBER" dist/veyra.apk dist/veyra.apk.sha256 \
+            --title veyra --notes-file "$RUNNER_TEMP/notes.md" --target "$GITHUB_SHA" --latest

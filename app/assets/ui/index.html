@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self' file:; img-src 'self' file: data:; style-src 'self' file: 'unsafe-inline'; script-src 'self' file:; connect-src 'none'">
+<title>Veyra</title>
+<link rel="stylesheet" href="ui.css">
+</head>
+<body>
+<header id="top">
+  <div id="bar">
+    <button id="shield" class="ib" aria-label="Site protection"></button>
+    <form id="form" autocomplete="off" action="javascript:void 0">
+      <input id="url" type="text" inputmode="url" enterkeyhint="go" spellcheck="false" autocapitalize="off" autocorrect="off" placeholder="Search or type a URL" aria-label="Address">
+    </form>
+    <button id="mic" class="ib" aria-label="Voice search"></button>
+    <button id="reload" class="ib" aria-label="Reload"></button>
+  </div>
+  <div id="progress"></div>
+</header>
+
+<main id="home">
+  <div class="hero">
+    <img src="icon.png" alt="" width="64" height="64">
+    <h1>Veyra</h1>
+    <p id="clock"></p>
+  </div>
+  <button id="homeSearch" class="pill">Search Google or type a URL</button>
+  <div id="tiles"></div>
+  <div id="stats" class="card"></div>
+</main>
+
+<section id="errorPage" hidden>
+  <div class="card">
+    <h2 id="errorTitle">This page didn’t load</h2>
+    <p id="errorUrl"></p>
+    <p id="errorText"></p>
+    <div class="row"><button id="retry" class="btn">Try again</button><button id="tryHttp" class="btn ghost">Try without HTTPS</button></div>
+  </div>
+</section>
+
+<div id="suggest" hidden></div>
+
+<div id="findbar" hidden>
+  <input id="findInput" type="text" placeholder="Find in page" enterkeyhint="search">
+  <span id="findCount"></span>
+  <button class="ib" id="findPrev" aria-label="Previous match"></button>
+  <button class="ib" id="findNext" aria-label="Next match"></button>
+  <button class="ib" id="findClose" aria-label="Close find"></button>
+</div>
+
+<nav id="bottom">
+  <button class="ib" id="back" aria-label="Back"></button>
+  <button class="ib" id="fwd" aria-label="Forward"></button>
+  <button class="ib" id="homeBtn" aria-label="Home"></button>
+  <button class="ib" id="tabsBtn" aria-label="Tabs"><span id="tabCount">1</span></button>
+  <button class="ib" id="menuBtn" aria-label="Menu"></button>
+</nav>
+
+<div id="scrim" hidden></div>
+<div id="sheet" hidden><div class="grip"></div><div id="sheetHead"><h2 id="sheetTitle"></h2><button class="ib" id="sheetClose" aria-label="Close"></button></div><div id="sheetBody"></div></div>
+<section id="tabs" hidden>
+  <div id="tabGrid"></div>
+  <div class="tabbar">
+    <button class="btn ghost" id="closeAll">Close all</button>
+    <button class="btn" id="newTab">New tab</button>
+    <button class="btn ghost" id="tabsDone">Done</button>
+  </div>
+</section>
+<script src="core.js"></script>
+<script src="qrcode.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

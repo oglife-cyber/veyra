@@ -152,6 +152,15 @@
   }
 
   var STARTERS = [['Google', 'https://www.google.com/'], ['YouTube', 'https://m.youtube.com/'], ['Wikipedia', 'https://en.m.wikipedia.org/'], ['GitHub', 'https://github.com/']];
+  var icons = {};
+  function siteIcon(box, url) {
+    var host = Core.hostOf(url);
+    if (icons[host]) {
+      var img = el('img'); img.alt = ''; img.src = icons[host];
+      img.onerror = function () { img.remove(); box.classList.remove('logo'); };
+      box.classList.add('logo'); box.appendChild(img);
+    } else if (!(host in icons)) { icons[host] = ''; send('icon', { url: url }); }
+  }
   function renderHome() {
     var box = $('tiles'); box.textContent = '';
     var list = data.bookmarks.slice(0, 8).map(function (b) { return [b.title || Core.hostOf(b.url), b.url]; });
@@ -162,7 +171,8 @@
     var seen = {};
     if (isPrivate) list = [];
     list.filter(function (x) { var k = Core.hostOf(x[1]); if (seen[k]) return false; seen[k] = 1; return true; }).slice(0, 8).forEach(function (x) {
-      var b = el('button', 'tile'), letter = el('i', null, (x[0] || '?').charAt(0).toUpperCase()); letter.style.color = 'hsl(' + hue(Core.hostOf(x[1])) + ' 85% var(--tint))'; b.appendChild(letter); b.appendChild(el('span', null, x[0]));
+      var b = el('button', 'tile'), letter = el('i', null, (x[0] || '?').charAt(0).toUpperCase()); letter.style.color = 'hsl(' + hue(Core.hostOf(x[1])) + ' 85% var(--tint))'; b.appendChild(letter);
+      siteIcon(letter, x[1]); b.appendChild(el('span', null, x[0]));
       b.onclick = function () { load(x[1]); }; box.appendChild(b);
     });
     var st = $('stats'); st.textContent = '';
@@ -291,7 +301,7 @@
           b.appendChild(el('p', 'pad', 'This signs you out of websites. Bookmarks and notes stay.'));
           var row = el('div', 'row pad'), yes = el('button', 'btn', 'Clear data'), no = el('button', 'btn ghost', 'Cancel');
           yes.onclick = function () {
-            data.history = []; data.blockedTotal = 0; data.trackers = []; closed = []; closeSheet();
+            data.history = []; data.blockedTotal = 0; data.trackers = []; closed = []; icons = {}; closeSheet();
             tabs.forEach(function (t) { send('close', { id: t.id }); }); tabs = [makeTab()]; send('clear'); select(tabs[0]); flush(); toast('Browsing data cleared');
           };
           no.onclick = closeSheet; row.appendChild(yes); row.appendChild(no); b.appendChild(row);
@@ -568,6 +578,7 @@
       dlSeen = key; drawDownloads();
       if (dlDetail && !$('sheet').hidden) { var f = files.filter(function (x) { return x.id === dlDetail.id; })[0]; if (f && JSON.stringify(f) !== dlDetail.state) detail(f.id); }
     },
+    icon: function (m) { icons[m.host] = m.data; if (!cur.url) renderHome(); },
     dlThumb: function (m) { thumbs[m.id] = m.data; if (!$('downloads').hidden) drawDownloads(); },
     find: function (m) { $('findCount').textContent = m.total ? m.index + '/' + m.total : '0/0'; },
         back: function () {

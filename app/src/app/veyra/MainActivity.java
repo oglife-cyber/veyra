@@ -68,6 +68,7 @@ public class MainActivity extends Activity {
     private FrameLayout root, pages;
     private WebView ui;
     private Downloads downloads;
+    private Icons icons;
     private int currentId;
     private boolean lightTheme; // theme the window was created with
     private volatile Set<String> allowedSites = new HashSet<String>(); // sites with blocking turned off
@@ -98,6 +99,11 @@ public class MainActivity extends Activity {
                 .getString("state", "").contains("\"theme\":\"light\"");
         if (lightTheme) setTheme(R.style.Veyra_Light); // pages see a light colour scheme
         downloads = new Downloads(this, new Downloads.Listener() {
+            public void send(JSONObject message) {
+                emit(message);
+            }
+        });
+        icons = new Icons(this, new Downloads.Listener() {
             public void send(JSONObject message) {
                 emit(message);
             }
@@ -248,6 +254,8 @@ public class MainActivity extends Activity {
             double rate = m.getDouble("rate");
             web.evaluateJavascript("document.querySelectorAll('video,audio').forEach(function(v){v.playbackRate=" + rate + "})", null);
             toast("Speed " + rate + "× for media on this page");
+        } else if (type.equals("icon")) {
+            if (!isPrivateWindow()) icons.request(m.getString("url"));
         } else if (type.equals("dlList")) {
             downloads.list();
         } else if (type.equals("dlOpen")) {
@@ -271,6 +279,7 @@ public class MainActivity extends Activity {
             CookieManager.getInstance().removeAllCookies(null);
             WebStorage.getInstance().deleteAllData();
             clearCaches();
+            icons.clear();
         } else if (type.equals("toast")) {
             toast(m.getString("text"));
         } else if (type.equals("exit")) {
@@ -460,6 +469,11 @@ public class MainActivity extends Activity {
             @Override
             public void onProgressChanged(WebView v, int progress) {
                 emit(msg("state", "id", id, "progress", progress, "loading", progress < 100));
+            }
+
+            @Override
+            public void onReceivedIcon(WebView v, Bitmap icon) {
+                if (!isPrivateWindow() && v.getUrl() != null) icons.keep(Uri.parse(v.getUrl()).getHost(), icon);
             }
 
             @Override
@@ -819,6 +833,7 @@ public class MainActivity extends Activity {
     protected void onDestroy() {
         if (root != null) {
             downloads.close();
+            icons.close();
             for (Integer id : new ArrayList<Integer>(tabs.keySet())) destroy(id);
             ((ViewGroup) ui.getParent()).removeView(ui);
             ui.destroy();

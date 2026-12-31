@@ -64,6 +64,11 @@ with sync_playwright() as p:
 
     assert page.is_hidden("#top") and page.locator("#homeSearch").is_visible()
     shot("01-home")
+    # shortcuts ask the shell for each site's icon and show it (a plain square stands in here)
+    asked = [c["url"] for c in page.evaluate("cmds") if c["type"] == "icon"]
+    assert "https://github.com/" in asked and len(asked) == 4, asked
+    emit(type="icon", host="github.com", data="data:image/gif;base64,R0lGODlhAQABAIAAAP8AAP///yH5BAAAAAAALAAAAAABAAEAAAICRAEAOw==")
+    assert page.locator(".tile i.logo img").count() == 1
     for text, want in [("github.com", "https://github.com/"), ("red pandas", "https://www.google.com/search?q=red%20pandas"),
                        ("localhost:8080", "http://localhost:8080/")]:
         load = type_go(text)

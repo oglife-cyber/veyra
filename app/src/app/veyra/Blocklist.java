@@ -21,11 +21,19 @@ public final class Blocklist {
         "branch.io", "appsflyer.com", "adjust.com", "chartbeat.com", "newrelic.com", "nr-data.net",
         "mc.yandex.ru", "zedo.com", "teads.tv", "bidswitch.net", "3lift.com"));
 
+    private static volatile FilterList extra; // downloaded list, when the user asks for one
+
     private Blocklist() {}
+
+    static void setExtra(FilterList list) {
+        extra = list;
+    }
 
     /** True when the host, or a parent domain of it, is listed. */
     public static boolean matches(String host) {
         if (host == null) return false;
+        FilterList more = extra;
+        if (more != null && more.matches(host)) return true;
         String h = host.toLowerCase(Locale.ROOT);
         while (h.indexOf('.') > 0) {
             if (HOSTS.contains(h)) return true;

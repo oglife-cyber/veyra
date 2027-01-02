@@ -47,10 +47,13 @@
   }
 
   /** Decides what the address bar text means: {type:'url'|'search'|'external', url}. */
-  function resolve(input, engine) {
+  function resolve(input, engine, custom) {
     var s = String(input == null ? '' : input).trim();
     if (!s) return null;
     var bang = s.match(/^!(\w+)\s+([\s\S]+)$/);
+    if (bang && custom && Object.prototype.hasOwnProperty.call(custom, bang[1].toLowerCase())) {
+      return { type: 'search', url: custom[bang[1].toLowerCase()].split('%s').join(encodeURIComponent(bang[2].trim())), query: s };
+    }
     if (bang && Object.prototype.hasOwnProperty.call(BANGS, bang[1].toLowerCase())) {
       return { type: 'search', url: BANGS[bang[1].toLowerCase()] + encodeURIComponent(bang[2].trim()), query: s };
     }
@@ -189,6 +192,33 @@
     return { grade: grade, score: score, outside: outside, requests: requests, summary: summary };
   }
 
-  var api = { risk: risk, xray: xray, registrable: registrable, ENGINES: ENGINES, BANGS: BANGS, resolve: resolve, cleanUrl: cleanUrl, hostOf: hostOf, display: display, calc: calc };
+  function web(u) { return typeof u === 'string' && /^https?:\/\//i.test(u) && !!valid(u); }
+  function validShortcut(name, url) { return /^[a-z0-9]{1,12}$/.test(name) && web(url) && url.indexOf('%s') >= 0; }
+  function makeBackup(data, settings, tabs) {
+    return JSON.stringify({ veyra: 1, bookmarks: data.bookmarks, notes: data.notes, shortcuts: data.shortcuts, limits: data.limits,
+      settings: settings, tabs: tabs.filter(function (t) { return t.url; }).map(function (t) { return t.url; }) }, null, 1);
+  }
+  /** A backup file is untrusted input: only expected shapes and web addresses come through. */
+  function readBackup(text, current) {
+    var b; try { b = JSON.parse(text); } catch (e) { return null; }
+    if (!b || b.veyra !== 1) return null;
+    var out = { bookmarks: [], notes: {}, shortcuts: {}, limits: {}, settings: {}, tabs: [] };
+    (Array.isArray(b.bookmarks) ? b.bookmarks : []).forEach(function (m) { if (m && web(m.url)) out.bookmarks.push({ url: m.url, title: String(m.title || '') }); });
+    (Array.isArray(b.tabs) ? b.tabs : []).forEach(function (u) { if (web(u) && out.tabs.length < 50) out.tabs.push(u); });
+    var own = function (o) { return o && typeof o === 'object' ? Object.keys(o).filter(function (k) { return k !== '__proto__'; }) : []; };
+    own(b.notes).forEach(function (k) { if (typeof b.notes[k] === 'string') out.notes[k] = b.notes[k]; });
+    own(b.shortcuts).forEach(function (k) { if (validShortcut(k, b.shortcuts[k])) out.shortcuts[k] = b.shortcuts[k]; });
+    own(b.limits).forEach(function (k) { if (b.limits[k] > 0) out.limits[k] = +b.limits[k]; });
+    own(b.settings).forEach(function (k) {
+      var v = b.settings[k];
+      if (!Object.prototype.hasOwnProperty.call(current, k)) return;
+      if (k === 'engine' && !ENGINES[v]) return;
+      if (typeof v !== typeof current[k] || Array.isArray(v) !== Array.isArray(current[k])) return;
+      out.settings[k] = v;
+    });
+    return out;
+  }
+
+  var api = { validShortcut: validShortcut, makeBackup: makeBackup, readBackup: readBackup, risk: risk, xray: xray, registrable: registrable, ENGINES: ENGINES, BANGS: BANGS, resolve: resolve, cleanUrl: cleanUrl, hostOf: hostOf, display: display, calc: calc };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Core = api;
 })(this);

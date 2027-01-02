@@ -65,3 +65,10 @@ focus mode, per-site notes, video speed control, search shortcuts, calculator in
 - Recovery if Android kills the page renderer (the app may close; reopening restores tabs).
 - `blob:` downloads.
 - Reader view is left by reloading the page.
+
+## Inspect and tools
+- Inspect (hold or right-click a page, Menu > Inspect, Ctrl+Shift+I): element HTML and style, extra CSS, page source, console. Edits are local and vanish on reload.
+- Reading: read later (text only, offline), read aloud, in-page translation (unofficial Google endpoint).
+- Control: per-site permissions, cookie viewer, EasyList/EasyPrivacy domain rules, leaked-password check (no password manager).
+- Other: page-crash recovery, split view, tab search, drag to reorder, hover preview, backup/restore, search shortcuts, home screen widget.
+- Not possible: resuming failed downloads (paused ones resume by themselves); testing on a real phone from the build machine.

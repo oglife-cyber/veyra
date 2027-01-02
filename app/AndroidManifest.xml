@@ -31,6 +31,12 @@
                 <data android:scheme="https"/>
             </intent-filter>
         </activity>
+        <receiver android:name=".Widget" android:exported="false" android:label="Veyra">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE"/>
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_info"/>
+        </receiver>
         <activity android:name=".PrivateActivity" android:exported="false" android:process=":private"
             android:taskAffinity="app.veyra.private" android:label="Veyra Private" android:launchMode="singleTask"
             android:windowSoftInputMode="adjustResize"

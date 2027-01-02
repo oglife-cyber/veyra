@@ -19,8 +19,11 @@ import android.os.Build;
 import android.os.Bundle;
 import android.print.PrintManager;
 import android.speech.RecognizerIntent;
+import android.text.TextUtils;
 import android.util.Base64;
+import android.view.Gravity;
 import android.view.KeyEvent;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.webkit.CookieManager;
@@ -28,6 +31,7 @@ import android.webkit.DownloadListener;
 import android.webkit.GeolocationPermissions;
 import android.webkit.JavascriptInterface;
 import android.webkit.PermissionRequest;
+import android.webkit.RenderProcessGoneDetail;
 import android.webkit.SslErrorHandler;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
@@ -70,6 +74,9 @@ public class MainActivity extends Activity {
     private WebView ui;
     private Downloads downloads;
     private Icons icons;
+    private Tools tools;
+    private int splitId; // second page shown beside the current one, 0 for none
+    private boolean inspectHold = true;
     private int currentId;
     private boolean lightTheme; // theme the window was created with
     private volatile Set<String> allowedSites = new HashSet<String>(); // sites with blocking turned off
@@ -85,6 +92,8 @@ public class MainActivity extends Activity {
         volatile String pageHost;
         volatile int blocked;
         boolean desktop;
+        float touchX, touchY;
+        boolean selectNext; // the next hold selects text instead of inspecting
         String defaultAgent;
         final Map<String, Integer> contacted = new LinkedHashMap<String, Integer>(); // hosts this page asked for
     }
@@ -110,6 +119,11 @@ public class MainActivity extends Activity {
                 emit(message);
             }
         });
+        tools = new Tools(this, isPrivateWindow(), new Downloads.Listener() {
+            public void send(JSONObject message) {
+                emit(message);
+            }
+        });
         root = new FrameLayout(this);
         ui = new WebView(this);
         ui.setBackgroundColor(Color.TRANSPARENT);
@@ -122,6 +136,11 @@ public class MainActivity extends Activity {
             @Override
             public boolean shouldOverrideUrlLoading(WebView view, String url) {
                 return true; // the interface never navigates anywhere
+            }
+
+            public boolean onRenderProcessGone(WebView view, RenderProcessGoneDetail detail) {
+                recreate(); // rebuild the window; tabs are restored from the saved state
+                return true;
             }
         });
         pages = new FrameLayout(this);
@@ -206,6 +225,7 @@ public class MainActivity extends Activity {
             forceDark = m.getBoolean("forceDark");
             textZoom = m.getInt("textZoom");
             light = m.getBoolean("light");
+            inspectHold = m.getBoolean("inspectHold");
             for (Tab t : tabs.values()) configure(t);
             systemBars();
         } else if (type.equals("select")) {
@@ -265,13 +285,50 @@ public class MainActivity extends Activity {
             emit(msg("xray", "id", currentId, "hosts", hosts, "cookies", cookies == null ? 0 : cookies.split(";").length));
         } else if (type.equals("page") && web != null) {
             final String op = m.getString("op");
-            String arg = m.isNull("arg") ? "null" : m.get("arg").toString();
+            String arg = m.isNull("arg") ? "null"
+                    : m.get("arg") instanceof String ? JSONObject.quote(m.getString("arg")) : m.get("arg").toString();
             web.evaluateJavascript(asset("ui/page.js").trim() + "(" + JSONObject.quote(op) + "," + arg + ")",
                     new ValueCallback<String>() {
                         public void onReceiveValue(String value) {
                             emit(msg("page", "op", op, "result", value));
                         }
                     });
+        } else if (type.equals("run") && web != null) {
+            web.evaluateJavascript(m.getString("code"), new ValueCallback<String>() {
+                public void onReceiveValue(String value) {
+                    emit(msg("console", "result", value));
+                }
+            });
+        } else if (type.equals("allowSelect") && tab != null) {
+            tab.selectNext = true;
+        } else if (type.equals("perms")) {
+            tools.listPermissions();
+        } else if (type.equals("setPerm")) {
+            tools.setPermission(m.getString("host"), m.getString("kind"), m.getString("value"));
+            if (tab != null) configure(tab);
+            tools.listPermissions();
+        } else if (type.equals("siteData")) {
+            tools.siteData(m.getString("url"));
+        } else if (type.equals("clearSite")) {
+            tools.clearSite(m.getString("url"));
+        } else if (type.equals("filterStatus")) {
+            tools.filterStatus();
+        } else if (type.equals("filterUpdate")) {
+            tools.updateFilters();
+        } else if (type.equals("filterRemove")) {
+            tools.removeFilters();
+        } else if (type.equals("password")) {
+            tools.checkPassword(m.getString("value"));
+        } else if (type.equals("translate")) {
+            tools.translate(currentId, m.getJSONArray("texts"), m.getString("to"));
+        } else if (type.equals("speak")) {
+            tools.speak(m.getJSONArray("texts"));
+        } else if (type.equals("hush")) {
+            tools.stopSpeaking();
+        } else if (type.equals("export")) {
+            tools.export(m.getString("json"));
+        } else if (type.equals("import")) {
+            tools.pickBackup();
         } else if (type.equals("icon")) {
             if (!isPrivateWindow()) icons.request(m.getString("url"));
         } else if (type.equals("dlList")) {
@@ -322,8 +379,11 @@ public class MainActivity extends Activity {
         FrameLayout.LayoutParams p = (FrameLayout.LayoutParams) pages.getLayoutParams();
         p.topMargin = Math.round(m.getInt("top") * d);
         p.bottomMargin = Math.round(m.getInt("bottom") * d);
+        p.rightMargin = Math.round(m.optInt("right") * d);
+        splitId = m.optInt("split");
         pages.setLayoutParams(p);
         pages.setVisibility(m.getBoolean("page") ? View.VISIBLE : View.GONE);
+        showCurrent();
         if (m.getBoolean("overlay") || !m.getBoolean("page")) {
             ui.bringToFront();
             ui.requestFocus(); // lets the keyboard open for Veyra's own fields
@@ -333,12 +393,26 @@ public class MainActivity extends Activity {
 
     private void showCurrent() {
         for (Map.Entry<Integer, Tab> e : new ArrayList<Map.Entry<Integer, Tab>>(tabs.entrySet())) {
-            boolean active = e.getKey() == currentId;
+            boolean split = splitId != 0 && splitId != currentId && tabs.containsKey(splitId);
+            boolean active = e.getKey() == currentId || (split && e.getKey() == splitId);
+            arrange(e.getValue().web, !split ? 0 : e.getKey() == currentId ? 1 : 2);
             e.getValue().web.setVisibility(active ? View.VISIBLE : View.GONE);
             if (active) e.getValue().web.onResume();
             else e.getValue().web.onPause();
         }
         tabs.get(currentId); // marks it as recently used
+    }
+
+    /** 0 fills the page area, 1 is the left half of a split view, 2 the right half. */
+    private void arrange(WebView web, int side) {
+        int half = (root.getWidth() - ((FrameLayout.LayoutParams) pages.getLayoutParams()).rightMargin) / 2;
+        FrameLayout.LayoutParams p = (FrameLayout.LayoutParams) web.getLayoutParams();
+        int width = side == 0 ? -1 : half - 2;
+        int gravity = side == 2 ? Gravity.RIGHT | Gravity.TOP : Gravity.LEFT | Gravity.TOP;
+        if (p.width == width && p.gravity == gravity) return;
+        p.width = width;
+        p.gravity = gravity;
+        web.setLayoutParams(p);
     }
 
     private void load(int id, String url, boolean desktop) {
@@ -360,7 +434,7 @@ public class MainActivity extends Activity {
     private void sleepOldTabs() {
         for (Integer id : new ArrayList<Integer>(tabs.keySet())) { // least recently used first
             if (tabs.size() <= MAX_LIVE_TABS) return;
-            if (id != currentId) {
+            if (id != currentId && id != splitId) {
                 destroy(id);
                 emit(msg("slept", "id", id));
             }
@@ -377,7 +451,7 @@ public class MainActivity extends Activity {
 
     private void configure(Tab t) {
         WebSettings s = t.web.getSettings();
-        s.setJavaScriptEnabled(js);
+        s.setJavaScriptEnabled(js && !tools.permission(t.pageHost, "js").equals("block"));
         s.setTextZoom(textZoom);
         if (t.desktop) {
             String agent = t.defaultAgent.replaceAll("\\(Linux;[^)]*\\)", "(X11; Linux x86_64)").replace(" Mobile", "").replace("; wv", "");
@@ -419,6 +493,7 @@ public class MainActivity extends Activity {
             public void onPageStarted(WebView v, String url, Bitmap icon) {
                 failed = false;
                 t.pageHost = Uri.parse(url).getHost();
+                v.getSettings().setJavaScriptEnabled(js && !tools.permission(t.pageHost, "js").equals("block"));
                 t.blocked = 0;
                 synchronized (t.contacted) {
                     t.contacted.clear();
@@ -443,6 +518,12 @@ public class MainActivity extends Activity {
             @Override
             public void doUpdateVisitedHistory(WebView v, String url, boolean reload) {
                 emit(msg("state", "id", id, "url", url, "canBack", v.canGoBack(), "canForward", v.canGoForward()));
+            }
+
+            public boolean onRenderProcessGone(WebView v, RenderProcessGoneDetail detail) {
+                destroy(id); // without this Android would close the whole app
+                emit(msg("crashed", "id", id));
+                return true;
             }
 
             @Override
@@ -509,7 +590,8 @@ public class MainActivity extends Activity {
 
             @Override
             public boolean onCreateWindow(WebView v, boolean dialog, boolean userGesture, android.os.Message result) {
-                if (!userGesture) return false; // blocks pop-ups
+                String rule = tools.permission(t.pageHost, "popups");
+                if (rule.equals("block") || (!userGesture && !rule.equals("allow"))) return false; // blocks pop-ups
                 final WebView probe = new WebView(MainActivity.this);
                 probe.setWebViewClient(new WebViewClient() {
                     @Override
@@ -554,8 +636,10 @@ public class MainActivity extends Activity {
                     request.deny();
                     return;
                 }
-                ask(request.getOrigin().getHost() + " wants to use your camera or microphone", android.toArray(new String[0]),
-                        new Runnable() {
+                final ArrayList<String> kinds = new ArrayList<String>();
+                for (String r : web) kinds.add(PermissionRequest.RESOURCE_VIDEO_CAPTURE.equals(r) ? "camera" : "mic");
+                sitePermission(request.getOrigin().getHost(), kinds, "wants to use your " + TextUtils.join(" and ", kinds),
+                        android.toArray(new String[0]), new Runnable() {
                             public void run() {
                                 request.grant(web.toArray(new String[0]));
                             }
@@ -568,7 +652,9 @@ public class MainActivity extends Activity {
 
             @Override
             public void onGeolocationPermissionsShowPrompt(final String origin, final GeolocationPermissions.Callback callback) {
-                ask(Uri.parse(origin).getHost() + " wants to know your location",
+                ArrayList<String> kinds = new ArrayList<String>();
+                kinds.add("location");
+                sitePermission(Uri.parse(origin).getHost(), kinds, "wants to know your location",
                         new String[]{Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION},
                         new Runnable() {
                             public void run() {
@@ -615,7 +701,26 @@ public class MainActivity extends Activity {
 
         web.setOnLongClickListener(new View.OnLongClickListener() {
             public boolean onLongClick(View v) {
-                return longPress(web);
+                return longPress(id, t);
+            }
+        });
+        web.setOnContextClickListener(new View.OnContextClickListener() { // mouse right-click
+            public boolean onContextClick(View v) {
+                return longPress(id, t);
+            }
+        });
+        web.setOnTouchListener(new View.OnTouchListener() {
+            public boolean onTouch(View v, MotionEvent e) {
+                t.touchX = e.getX();
+                t.touchY = e.getY();
+                return false;
+            }
+        });
+        web.setOnGenericMotionListener(new View.OnGenericMotionListener() {
+            public boolean onGenericMotion(View v, MotionEvent e) {
+                t.touchX = e.getX();
+                t.touchY = e.getY();
+                return false;
             }
         });
         return t;
@@ -631,25 +736,86 @@ public class MainActivity extends Activity {
 
     // ---------------- page actions ----------------
 
-    private boolean longPress(WebView web) {
+    private boolean longPress(final int id, final Tab t) {
+        WebView web = t.web;
+        if (id != currentId) return false;
         WebView.HitTestResult hit = web.getHitTestResult();
         final String url = hit.getExtra();
         int type = hit.getType();
-        boolean link = type == WebView.HitTestResult.SRC_ANCHOR_TYPE;
-        boolean image = type == WebView.HitTestResult.IMAGE_TYPE || type == WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE;
-        if (url == null || !(link || image) || !url.startsWith("http")) return false;
-        final String[] actions = link
-                ? new String[]{"Open in new tab", "Copy link", "Share link"}
-                : new String[]{"Open image in new tab", "Copy image address", "Share image address", "Download image"};
-        new AlertDialog.Builder(this).setTitle(url).setItems(actions, new DialogInterface.OnClickListener() {
-            public void onClick(DialogInterface d, int which) {
-                if (which == 0) emit(msg("open", "url", url, "background", true));
-                else if (which == 1) copy(url);
-                else if (which == 2) share(url);
-                else confirmDownload(url, null, null, null);
-            }
-        }).show();
+        if (type == WebView.HitTestResult.EDIT_TEXT_TYPE) return false; // keep paste and select in text boxes
+        boolean link = url != null && url.startsWith("http") && type == WebView.HitTestResult.SRC_ANCHOR_TYPE;
+        boolean image = url != null && url.startsWith("http")
+                && (type == WebView.HitTestResult.IMAGE_TYPE || type == WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE);
+        if (!link && !image && (!inspectHold || t.selectNext)) {
+            t.selectNext = false;
+            return false;
+        }
+        final double x = t.touchX / Math.max(1, web.getWidth()), y = t.touchY / Math.max(1, web.getHeight());
+        final ArrayList<String> actions = new ArrayList<String>();
+        if (link) {
+            actions.add("Open in new tab");
+            actions.add("Copy link");
+            actions.add("Share link");
+        } else if (image) {
+            actions.add("Open image in new tab");
+            actions.add("Copy image address");
+            actions.add("Share image address");
+            actions.add("Download image");
+        } else {
+            actions.add("Select text (then hold again)");
+        }
+        actions.add("Inspect");
+        new AlertDialog.Builder(this).setTitle(link || image ? url : Uri.parse(String.valueOf(web.getUrl())).getHost())
+                .setItems(actions.toArray(new String[0]), new DialogInterface.OnClickListener() {
+                    public void onClick(DialogInterface d, int which) {
+                        String choice = actions.get(which);
+                        if (choice.equals("Inspect")) {
+                            try {
+                                emit(msg("inspect", "id", id, "at", new JSONObject().put("x", x).put("y", y)));
+                            } catch (org.json.JSONException ignored) {
+                            }
+                        } else if (choice.startsWith("Select text")) t.selectNext = true;
+                        else if (choice.startsWith("Open")) emit(msg("open", "url", url, "background", true));
+                        else if (choice.startsWith("Copy")) copy(url);
+                        else if (choice.startsWith("Share")) share(url);
+                        else confirmDownload(url, null, null, null);
+                    }
+                }).show();
         return true;
+    }
+
+    /** Uses the saved answer for this site, or asks once and remembers it. */
+    private void sitePermission(final String host, final ArrayList<String> kinds, String what, final String[] needed,
+                                final Runnable yes, final Runnable no) {
+        boolean all = true;
+        for (String kind : kinds) {
+            String rule = tools.permission(host, kind);
+            if (rule.equals("block")) {
+                no.run();
+                return;
+            }
+            all &= rule.equals("allow");
+        }
+        final Runnable allowed = new Runnable() {
+            public void run() {
+                for (String kind : kinds) tools.setPermission(host, kind, "allow");
+                yes.run();
+            }
+        };
+        if (all) {
+            ArrayList<String> missing = new ArrayList<String>();
+            for (String p : needed) if (checkSelfPermission(p) != PackageManager.PERMISSION_GRANTED) missing.add(p);
+            if (missing.isEmpty()) {
+                yes.run();
+                return;
+            }
+        }
+        ask(host + " " + what, needed, allowed, new Runnable() {
+            public void run() {
+                for (String kind : kinds) tools.setPermission(host, kind, "block");
+                no.run();
+            }
+        });
     }
 
     private void confirmDownload(final String url, final String agent, final String disposition, final String mime) {
@@ -665,7 +831,8 @@ public class MainActivity extends Activity {
         };
         String[] needed = Build.VERSION.SDK_INT <= 28
                 ? new String[]{Manifest.permission.WRITE_EXTERNAL_STORAGE} : new String[0];
-        ask("Download " + name + "?", needed, start, null);
+        String had = downloads.duplicate(url, name);
+        ask(had == null ? "Download " + name + "?" : "You already downloaded " + had + ". Download it again?", needed, start, null);
     }
 
     private void ask(String question, final String[] permissions, final Runnable yes, final Runnable no) {
@@ -818,6 +985,12 @@ public class MainActivity extends Activity {
     // ---------------- activity ----------------
 
     private void openFromIntent(Intent i) {
+        if (i != null && i.getStringExtra("widget") != null) {
+            ui.requestFocus();
+            emit(msg("key", "key", i.getStringExtra("widget")));
+            setIntent(new Intent());
+            return;
+        }
         if (i == null || !Intent.ACTION_VIEW.equals(i.getAction()) || i.getData() == null) return;
         String url = i.getData().toString();
         if (url.startsWith("http://") || url.startsWith("https://")) emit(msg("open", "url", url, "background", false));
@@ -835,6 +1008,8 @@ public class MainActivity extends Activity {
         if (request == REQ_FILE && fileCallback != null) {
             fileCallback.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(result, data));
             fileCallback = null;
+        } else if ((request == Tools.REQ_EXPORT || request == Tools.REQ_IMPORT) && result == RESULT_OK && data != null) {
+            tools.onResult(request, data.getData());
         } else if (request == REQ_VOICE && result == RESULT_OK && data != null) {
             ArrayList<String> words = data.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS);
             if (words != null && !words.isEmpty()) emit(msg("voice", "text", words.get(0)));
@@ -849,6 +1024,8 @@ public class MainActivity extends Activity {
         if (e.isCtrlPressed()) {
             if (code == KeyEvent.KEYCODE_TAB) key = e.isShiftPressed() ? "prev" : "next";
             else if (code == KeyEvent.KEYCODE_T) key = e.isShiftPressed() ? "T" : "t";
+            else if (code == KeyEvent.KEYCODE_I && e.isShiftPressed()) key = "I";
+            else if (code == KeyEvent.KEYCODE_A && e.isShiftPressed()) key = "A";
             else {
                 String letters = "wlrfdjh";
                 int[] codes = {KeyEvent.KEYCODE_W, KeyEvent.KEYCODE_L, KeyEvent.KEYCODE_R, KeyEvent.KEYCODE_F,
@@ -856,11 +1033,12 @@ public class MainActivity extends Activity {
                 for (int i = 0; i < codes.length; i++) if (codes[i] == code) key = letters.substring(i, i + 1);
             }
         } else if (code == KeyEvent.KEYCODE_F5) key = "r";
+        else if (code == KeyEvent.KEYCODE_F12) key = "I";
         else if (e.isAltPressed() && code == KeyEvent.KEYCODE_DPAD_LEFT) key = "back";
         else if (e.isAltPressed() && code == KeyEvent.KEYCODE_DPAD_RIGHT) key = "forward";
         if (key == null || !uiReady || customView != null) return super.dispatchKeyEvent(e);
         if (e.getAction() == KeyEvent.ACTION_DOWN && e.getRepeatCount() == 0) {
-            if ("lthj".contains(key)) ui.requestFocus(); // so typing goes to Veyra's field
+            if ("lthjA".contains(key)) ui.requestFocus(); // so typing goes to Veyra's field
             emit(msg("key", "key", key));
         }
         return true;
@@ -892,6 +1070,7 @@ public class MainActivity extends Activity {
         if (root != null) {
             downloads.close();
             icons.close();
+            tools.close();
             for (Integer id : new ArrayList<Integer>(tabs.keySet())) destroy(id);
             ((ViewGroup) ui.getParent()).removeView(ui);
             ui.destroy();

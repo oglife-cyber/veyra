@@ -76,3 +76,18 @@ test('privacy x-ray', () => {
   assert.strictEqual(busy.grade, 'F');
   assert.ok(busy.outside.find(o => o.domain === 't1.net').blocked);
 });
+
+test('custom shortcuts and backups', () => {
+  const custom = { imdb: 'https://www.imdb.com/find/?q=%s' };
+  assert.strictEqual(C.resolve('!imdb the matrix', 'google', custom).url, 'https://www.imdb.com/find/?q=the%20matrix');
+  assert.ok(C.validShortcut('imdb', custom.imdb));
+  assert.ok(!C.validShortcut('x y', custom.imdb) && !C.validShortcut('a', 'javascript:%s') && !C.validShortcut('a', 'https://a.com/'));
+  const data = { bookmarks: [{ url: 'https://a.com/', title: 'A' }, { url: 'javascript:alert(1)' }], notes: { 'a.com': 'hi' }, shortcuts: custom, limits: { 'a.com': 5 } };
+  const json = C.makeBackup(data, { engine: 'bing', js: false }, [{ url: 'https://b.com/' }, { url: '' }]);
+  const back = C.readBackup(json, { engine: 'google', js: true });
+  assert.strictEqual(back.bookmarks.length, 1);
+  assert.deepStrictEqual([back.tabs, back.settings, back.shortcuts, back.limits], [['https://b.com/'], { engine: 'bing', js: false }, custom, { 'a.com': 5 }]);
+  assert.strictEqual(C.readBackup('{"veyra":2}', {}), null);
+  assert.strictEqual(C.readBackup('nonsense', {}), null);
+  assert.deepStrictEqual(C.readBackup('{"veyra":1,"settings":{"engine":"evil","js":"yes"},"tabs":["file:///x"]}', { engine: 'google', js: true }).settings, {});
+});

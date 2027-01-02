@@ -131,6 +131,20 @@ final class Downloads {
         }
     };
 
+    /** The name of an earlier finished download of the same link or file name, or null. */
+    String duplicate(String url, String name) {
+        Cursor c = manager.query(new DownloadManager.Query().setFilterByStatus(DownloadManager.STATUS_SUCCESSFUL));
+        try {
+            while (c != null && c.moveToNext()) {
+                Item i = read(c);
+                if (i.url.equals(url) || i.name.equals(name)) return i.name;
+            }
+            return null;
+        } finally {
+            if (c != null) c.close();
+        }
+    }
+
     // ---------------- listing ----------------
 
     private static final class Item {
@@ -184,7 +198,8 @@ final class Downloads {
                 o.put("id", i.id).put("name", i.name).put("url", i.url).put("mime", i.mime)
                         .put("size", i.size).put("done", i.done).put("time", i.time)
                         .put("status", i.status == DownloadManager.STATUS_SUCCESSFUL ? "done"
-                                : i.status == DownloadManager.STATUS_FAILED ? "failed" : "running")
+                                : i.status == DownloadManager.STATUS_FAILED ? "failed"
+                                : i.status == DownloadManager.STATUS_PAUSED ? "paused" : "running")
                         .put("check", cached(i.id));
                 all.put(o);
             }

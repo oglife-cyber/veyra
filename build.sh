@@ -15,7 +15,9 @@ rm -rf "$OUT" && mkdir -p "$OUT/classes" dist
   --min-sdk-version 26 --target-sdk-version 34 \
   --java "$OUT/gen" --version-code "$VERSION_CODE" --version-name "$VERSION_NAME" \
   -o "$OUT/base.apk" "$OUT/res.zip"
-javac -nowarn -encoding utf-8 -source 8 -target 8 -bootclasspath "$JAR" -d "$OUT/classes" app/src/app/veyra/*.java "$OUT/gen/app/veyra/R.java"
+mkdir -p "$OUT/stubs"
+javac -nowarn -encoding utf-8 -source 8 -target 8 -bootclasspath "$JAR" -d "$OUT/stubs" stubs/android/webkit/*.java
+javac -nowarn -encoding utf-8 -source 8 -target 8 -bootclasspath "$JAR" -classpath "$OUT/stubs" -d "$OUT/classes" app/src/app/veyra/*.java "$OUT/gen/app/veyra/R.java"
 "$TOOLS/dx" --dex --min-sdk-version=26 --output="$OUT/classes.dex" "$OUT/classes"
 (cd "$OUT" && zip -q base.apk classes.dex)
 "$TOOLS/zipalign" -f -p 4 "$OUT/base.apk" "$OUT/aligned.apk"

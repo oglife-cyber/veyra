@@ -199,6 +199,39 @@ with sync_playwright() as p:
     emit(type="key", key="w"); assert page.locator(".stab").count() == 1
     page.set_viewport_size({"width": 390, "height": 844}); page.wait_for_timeout(200)
     assert page.is_visible("#bottom") and page.is_hidden("#strip") and last("layout")["bottom"] == 56
+    # inspect, tools and split view
+    load = type_go("github.com"); finish(load, "GitHub")
+    emit(type="inspect", id=load["id"], at={"x": .5, "y": .5}); assert page.is_visible("#inspector") and last("page")["op"] == "inspect"
+    assert last("layout")["bottom"] == 422
+    emit(type="page", op="inspect", result='{"path":["body","div#main","h1.title"],"html":"<h1 class=\\"title\\">Hello</h1>","style":"","css":{"color":"rgb(0, 0, 0)"},"cut":false}')
+    assert "h1.title" in page.inner_text("#insBody")
+    page.fill("#insBody textarea >> nth=0", "<h1>Mine</h1>"); page.click("#insBody .btn:text-is('Apply HTML')"); assert last("page") == {"type": "page", "op": "setHtml", "arg": "<h1>Mine</h1>"}
+    shot("25-inspect")
+    page.click("#insTabs .chip:text-is('Console')"); page.fill("#insBody textarea", "1+1"); page.click("#insBody .btn:text-is('Run')"); assert last("run")["code"] == "1+1"
+    emit(type="console", result="2"); assert "2" in page.inner_text(".log"); shot("26-console")
+    emit(type="back"); assert page.is_hidden("#inspector") and last("layout")["bottom"] == 56
+    page.click("#menuBtn"); shot("27-tools"); page.click("#sheetClose")
+    menu("Save for later"); emit(type="page", op="article", result='{"title":"Saved story","blocks":[{"h":true,"x":"Saved story"},{"h":false,"x":"Body text."}]}')
+    menu("Read later"); page.click("#sheet .item:has-text('Saved story')"); assert "Body text." in page.inner_text("#readerBody"); shot("28-reader")
+    page.click("#readerSpeak"); assert last("speak")["texts"] == ["Saved story", "Body text."]; emit(type="back")
+    menu("Translate"); page.click("#sheet .item:has-text('Français')"); assert last("page")["op"] == "texts"
+    emit(type="page", op="texts", result='["Hi"]'); assert last("translate")["to"] == "fr"
+    emit(type="translated", id=load["id"], texts=["Salut"]); assert last("page") == {"type": "page", "op": "setTexts", "arg": ["Salut"]}
+    menu("Site settings"); emit(type="permissions", sites={"github.com": {"camera": "block"}}); emit(type="siteData", url=load["url"], cookies=["session", "theme"])
+    assert "2 cookies" in page.inner_text("#sheet"); page.select_option("#sheet select >> nth=2", "allow"); assert last("setPerm") == {"type": "setPerm", "host": "github.com", "kind": "location", "value": "allow"}; shot("29-site"); page.click("#sheetClose")
+    menu("Password check"); page.fill("#sheet input", "hunter2"); page.click("#sheet .btn:text-is('Check')"); emit(type="password", seen=17000); assert "Leaked" in page.inner_text("#pwOut"); page.click("#sheetClose")
+    menu("Filter list"); emit(type="filters", rules=80000, updated=1798700000000); assert "domain rules active" in page.inner_text("#sheet"); page.click("#sheetClose")
+    menu("Shortcuts"); page.fill("#sheet input >> nth=0", "imdb"); page.fill("#sheet input >> nth=1", "https://www.imdb.com/find/?q=%s"); page.click("#sheet .btn:text-is('Add shortcut')"); page.click("#sheetClose")
+    assert type_go("!imdb dune")["url"] == "https://www.imdb.com/find/?q=dune"
+    menu("Backup"); page.click("#sheet .btn:text-is('Save backup')"); saved_backup = last("export")["json"]; assert "imdb" in saved_backup; emit(type="imported", text=saved_backup)
+    emit(type="crashed", id=last("load")["id"]); assert "stopped working" in page.inner_text("#errorPage")
+    page.set_viewport_size({"width": 1280, "height": 800}); page.wait_for_timeout(200)
+    load = type_go("wikipedia.org"); finish(load, "Wikipedia")
+    emit(type="key", key="t"); emit(type="back"); load2 = type_go("example.com"); finish(load2, "Example")
+    menu_btn = lambda label: (page.click("#dMenu"), page.click(f"#sheet .act:has(span:text-is('{label}'))"), page.wait_for_timeout(350))
+    menu_btn("Split view"); page.click("#sheet .item:has-text('Wikipedia')"); assert last("layout")["split"] == load["id"]
+    emit(type="key", key="I"); assert last("layout")["right"] == 440; shot("30-desktop-inspect"); emit(type="back")
+    emit(type="key", key="A"); page.fill("#tabSearch", "wikip"); assert page.locator(".tcard:visible").count() == 1; emit(type="back")
     b.close()
 assert not errors, errors
 print("UI tests passed")

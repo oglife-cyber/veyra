@@ -83,9 +83,20 @@
   <div id="dlChips"></div>
   <div id="dlList"></div>
 </section>
+<section id="inspector" hidden>
+  <div class="inshead"><button class="btn ghost" id="insPick">Reselect</button><div id="insTabs"></div><button class="ib" id="insClose" aria-label="Close inspector"></button></div>
+  <div id="insBody"></div>
+</section>
+<section id="reader" hidden>
+  <div class="dlhead"><button class="ib" id="readerClose" aria-label="Back"></button><div class="dltitle"><h2 id="readerTitle"></h2></div><button class="ib" id="readerSpeak" aria-label="Read aloud"></button><button class="ib" id="readerOpen" aria-label="Open page"></button></div>
+  <div id="readerBody"></div>
+</section>
+<div id="preview" hidden></div>
+<button id="hush" class="btn" hidden>Stop reading</button>
 <div id="scrim" hidden></div>
 <div id="sheet" hidden><div class="grip"></div><div id="sheetHead"><h2 id="sheetTitle"></h2><button class="ib" id="sheetClose" aria-label="Close"></button></div><div id="sheetBody"></div></div>
 <section id="tabs" hidden>
+  <input id="tabSearch" class="filter" type="search" placeholder="Search tabs" aria-label="Search tabs">
   <div id="tabGrid"></div>
   <div class="tabbar">
     <button class="btn ghost" id="closeAll">Close all</button>
@@ -96,6 +107,7 @@
 <script src="core.js"></script>
 <script src="qrcode.js"></script>
 <script src="labs.js"></script>
+<script src="features.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

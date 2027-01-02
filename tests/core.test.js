@@ -56,3 +56,23 @@ test('address bar text and calculator', () => {
   assert.strictEqual(C.calc('0.1+0.2'), 0.3);
   for (const bad of ['42', 'abc', '1/0', '2+', '(1+2', '-5']) assert.strictEqual(C.calc(bad), null, bad);
 });
+
+test('fake-site warnings stay quiet on real sites', () => {
+  for (const u of ['https://google.com/', 'https://accounts.google.co.in/login', 'https://www.google-analytics.com/', 'https://apple.stackexchange.com/',
+    'https://s3.amazonaws.com/x', 'https://login.microsoftonline.com/', 'https://münchen.de/', 'https://en.wikipedia.org/wiki/PayPal', 'http://192.168.1.1/login']) {
+    assert.strictEqual(C.risk(u), null, u);
+  }
+  for (const u of ['https://paypal-verify.com/', 'https://google.com.account-check.ru/', 'https://secure-sbi-kyc.xyz/', 'https://google.com@evil.example/', 'https://pаypal.com/']) {
+    assert.ok(C.risk(u), u);
+  }
+});
+
+test('privacy x-ray', () => {
+  const clean = C.xray('https://a.com/', { 'a.com': 3, 'cdn.a.com': 2 }, {}, 0);
+  assert.deepStrictEqual([clean.grade, clean.outside.length, clean.requests], ['A', 0, 5]);
+  const hosts = {};
+  for (let i = 0; i < 20; i++) hosts[`t${i}.net`] = 1;
+  const busy = C.xray('http://news.co.in/', hosts, { 't1.net': 2, 't2.net': 1 }, 30);
+  assert.strictEqual(busy.grade, 'F');
+  assert.ok(busy.outside.find(o => o.domain === 't1.net').blocked);
+});

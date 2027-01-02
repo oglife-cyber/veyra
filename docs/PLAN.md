@@ -47,6 +47,16 @@ Each file is checked on the phone for zip bombs (size ratio, overlapping or lyin
 disguised as other files, unsafe paths, scripts in PDFs, Office macros, powerful app permissions and the EICAR test file.
 This is not a signature-based antivirus. VirusTotal (opened with the file's fingerprint only) gives a multi-engine second opinion.
 
+## Nova design and desktop layout
+Glass bars with neon edges and generated wallpapers (`tools/nova.py`). Windows 700dp or wider (tablets, Chromebooks,
+landscape, external screens) get a tab strip, toolbar, side panels and shortcuts: Ctrl+T, W, L, R, F, D, J, H,
+Ctrl+Shift+T, Ctrl+Tab, F5, Alt+Left/Right. Settings → Layout forces either layout. This is still the Android app.
+
+## Veyra Labs
+Privacy X-ray (a rough grade from what a page contacted), What changed (highlights new text since your last check),
+Zap (tap page elements away for good), daily time limits per site, fake-site warnings (a few strong signs, not a
+full phishing list) and archived copies of pages that fail to load.
+
 ## Added beyond Chrome
 Built-in ad/tracker blocking (a short domain list, not a full filter list), tracker-free link copying,
 focus mode, per-site notes, video speed control, search shortcuts, calculator in the address bar.

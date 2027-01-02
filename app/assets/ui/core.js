@@ -135,6 +135,60 @@
     try { var out = expr(); return i === s.length && isFinite(out) ? +out.toPrecision(12) : null; } catch (e) { return null; }
   }
 
-  var api = { ENGINES: ENGINES, BANGS: BANGS, resolve: resolve, cleanUrl: cleanUrl, hostOf: hostOf, display: display, calc: calc };
+  var BRANDS = ['google', 'youtube', 'paypal', 'amazon', 'paytm', 'phonepe', 'flipkart', 'instagram', 'facebook', 'whatsapp', 'apple', 'microsoft', 'netflix', 'sbi', 'hdfc', 'icici', 'roblox', 'discord', 'steam'];
+  var BAIT = /(login|signin|verify|verification|secure|account|kyc|update|reward|free|gift|bonus|claim|support|wallet)/;
+  /** The part of a host that someone actually registered, e.g. "google.co.in". */
+  function registrable(host) {
+    var l = host.split('.');
+    var n = l.length > 2 && l[l.length - 1].length === 2 && /^(co|com|net|org|gov|ac|edu)$/.test(l[l.length - 2]) ? 3 : 2;
+    return l.slice(-n).join('.');
+  }
+  function nearly(part, brand) { // the brand with one or two letters swapped out for look-alikes
+    if (part.length < 3 || brand.length - part.length < 1 || brand.length - part.length > 2) return false;
+    var j = 0;
+    for (var i = 0; i < brand.length && j < part.length; i++) if (brand[i] === part[j]) j++;
+    return j === part.length;
+  }
+  /** A few strong signs of phishing. Returns a sentence, or null. */
+  function risk(url) {
+    var u;
+    try { u = new URL(url); } catch (e) { return null; }
+    if (!/^https?:$/.test(u.protocol)) return null;
+    if (u.username) return 'The address puts a name before “@” to hide where it really goes (' + u.hostname + ').';
+    var host = u.hostname.toLowerCase(), real = registrable(host), own = real.split('.')[0];
+    var labels = host.split('.');
+    for (var i = 0; i < labels.length; i++) {
+      var m = labels[i].match(/^xn--(.+)-[a-z0-9]+$/);
+      if (m && BRANDS.some(function (b) { return nearly(m[1], b); })) return 'It uses look-alike letters to imitate a well-known name.';
+    }
+    var tokens = host.split(/[.-]/);
+    for (var k = 0; k < BRANDS.length; k++) {
+      var b = BRANDS[k];
+      if (own === b || tokens.indexOf(b) < 0) continue;
+      var sub = host.slice(0, host.length - real.length);
+      if (BAIT.test(host) || new RegExp('(^|\\.)' + b + '\\.(com|co|in|org|net)[.-]').test(sub)) return 'It mentions “' + b + '” but really belongs to ' + real + '.';
+    }
+    return null;
+  }
+  /** Scores a page from what it contacted. */
+  function xray(url, hosts, blocked, cookies) {
+    var mine = registrable(hostOf(url)), seen = {}, requests = 0;
+    Object.keys(hosts || {}).forEach(function (h) {
+      requests += hosts[h];
+      var d = registrable(h);
+      if (d === mine) return;
+      seen[d] = seen[d] || { domain: d, count: 0, blocked: false };
+      seen[d].count += hosts[h];
+    });
+    Object.keys(blocked || {}).forEach(function (h) { var d = registrable(h); if (seen[d]) seen[d].blocked = true; });
+    var outside = Object.keys(seen).map(function (k) { return seen[k]; }).sort(function (a, b) { return b.count - a.count; });
+    var secure = /^https:/.test(url), trackers = Object.keys(blocked || {}).length;
+    var score = 100 - Math.min(45, outside.length * 3) - Math.min(30, trackers * 5) - (secure ? 0 : 35) - Math.min(15, cookies || 0);
+    var grade = score >= 85 ? 'A' : score >= 70 ? 'B' : score >= 55 ? 'C' : score >= 40 ? 'D' : 'F';
+    var summary = !secure ? 'Not encrypted: others on your network can read it.' : grade === 'A' ? 'Keeps mostly to itself.' : grade < 'D' ? 'Talks to several other companies or servers.' : 'Shares your visit with many other servers.';
+    return { grade: grade, score: score, outside: outside, requests: requests, summary: summary };
+  }
+
+  var api = { risk: risk, xray: xray, registrable: registrable, ENGINES: ENGINES, BANGS: BANGS, resolve: resolve, cleanUrl: cleanUrl, hostOf: hostOf, display: display, calc: calc };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Core = api;
 })(this);

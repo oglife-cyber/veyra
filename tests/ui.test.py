@@ -42,7 +42,7 @@ with sync_playwright() as p:
 
     def address():
         if page.is_hidden("#url"):
-            assert page.is_hidden("#top")
+            assert page.is_hidden("#top") or page.evaluate("document.body.classList.contains('desk')")
             page.click("#homeSearch")
         page.click("#url")
 
@@ -130,6 +130,30 @@ with sync_playwright() as p:
     page.click("#sheet .chip:has-text('By tracker')"); assert "Asked for by 1 website" in page.inner_text("#sheet")
     page.click("#sheetClose")
 
+    # labs: fake-site warning, x-ray, what changed, zap, time limit
+    page.click("#homeBtn")
+    loads = lambda: len([c for c in page.evaluate("cmds") if c["type"] == "load"])
+    before = loads(); address(); page.fill("#url", "paypal-verify.com"); page.press("#url", "Enter")
+    assert loads() == before and "fake site" in page.inner_text("#errorPage"); shot("16-scam")
+    page.click("#gateAlt"); assert last("load")["url"] == "https://paypal-verify.com/"
+    load = type_go("blog.example.com"); finish(load, "Blog")
+    menu("X-ray"); assert last("xray") is not None
+    emit(type="xray", id=load["id"], cookies=3, hosts={"blog.example.com": 9, "fonts.example.net": 4, "stats.g.doubleclick.net": 2})
+    assert "outside domains" in page.inner_text("#sheet"); shot("17-xray"); page.click("#sheetClose")
+    menu("What changed"); assert last("page")["op"] == "changes" and last("page")["arg"] is None
+    emit(type="page", op="changes", result='{"hashes":["a","b"],"added":0}'); menu("What changed"); assert last("page")["arg"] == ["a", "b"]
+    menu("Zap"); assert page.is_visible("#zapbar"); shot("18-zap"); page.click("#zapDone")
+    emit(type="page", op="zapStop", result='["div:nth-of-type(2)"]')
+    emit(type="state", id=load["id"], url=load["url"], loading=False); assert last("page") == {"type": "page", "op": "zapApply", "arg": ["div:nth-of-type(2)"]}
+    menu("Time limits"); page.click("#sheet .meter:has-text('blog.example.com')"); page.click("#sheet .btn:text-is('15 min')")
+    shot("19-time"); page.click("#sheetClose")
+    page.wait_for_timeout(400)
+    page.evaluate("""() => { const s = JSON.parse(window.store); s.usage.sites['blog.example.com'] = 900; window.store = JSON.stringify(s) }""")
+    page.click("#menuBtn"); shot("20-menu-glass"); page.click("#sheetClose")
+    emit(type="error", id=load["id"], text="net::ERR_CONNECTION_REFUSED"); page.click("#archive")
+    assert last("load")["url"] == "https://web.archive.org/web/2/https://blog.example.com/"
+    page.click("#homeBtn")
+
     # downloads screen: every type, source link, verdicts and actions
     menu("Downloads"); assert last("dlList") is not None
     def f(i, name, mime, level, findings, status="done", done=None):
@@ -159,6 +183,22 @@ with sync_playwright() as p:
     assert page.evaluate("localStorage.getItem('s')") == before
     address(); page.fill("#url", "quiet words"); page.wait_for_timeout(400); assert last("suggest") is None
     emit(type="back"); page.click("#homeBtn"); shot("09-private")
+    # desktop layout on a wide screen
+    page.goto(url); page.evaluate("localStorage.clear()"); page.set_viewport_size({"width": 1280, "height": 800}); page.reload()
+    assert page.is_visible("#strip") and page.is_hidden("#bottom") and page.is_hidden("#url")
+    assert last("layout")["top"] == 96 and last("layout")["bottom"] == 0
+    shot("21-desktop-home")
+    load = type_go("github.com"); assert load["desktop"] is True; finish(load, "GitHub")
+    emit(type="key", key="t"); assert page.locator(".stab").count() == 2
+    assert page.evaluate("document.activeElement.id") == "url"
+    emit(type="back"); load = type_go("wikipedia.org"); finish(load, "Wikipedia")
+    emit(type="key", key="prev"); assert page.input_value("#url") == "github.com"
+    emit(type="key", key="d"); assert "on" in page.get_attribute("#dStar", "class"); shot("22-desktop-page")
+    page.click("#dMenu"); shot("23-desktop-panel"); assert page.locator("#sheet").bounding_box()["x"] > 700; page.click("#sheetClose")
+    page.click("#dDown"); emit(type="downloads", list=files); shot("24-desktop-downloads"); emit(type="back")
+    emit(type="key", key="w"); assert page.locator(".stab").count() == 1
+    page.set_viewport_size({"width": 390, "height": 844}); page.wait_for_timeout(200)
+    assert page.is_visible("#bottom") and page.is_hidden("#strip") and last("layout")["bottom"] == 56
     b.close()
 assert not errors, errors
 print("UI tests passed")

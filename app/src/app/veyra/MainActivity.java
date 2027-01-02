@@ -20,6 +20,7 @@ import android.os.Bundle;
 import android.print.PrintManager;
 import android.speech.RecognizerIntent;
 import android.util.Base64;
+import android.view.KeyEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.webkit.CookieManager;
@@ -85,6 +86,7 @@ public class MainActivity extends Activity {
         volatile int blocked;
         boolean desktop;
         String defaultAgent;
+        final Map<String, Integer> contacted = new LinkedHashMap<String, Integer>(); // hosts this page asked for
     }
 
     boolean isPrivateWindow() {
@@ -254,6 +256,22 @@ public class MainActivity extends Activity {
             double rate = m.getDouble("rate");
             web.evaluateJavascript("document.querySelectorAll('video,audio').forEach(function(v){v.playbackRate=" + rate + "})", null);
             toast("Speed " + rate + "× for media on this page");
+        } else if (type.equals("xray") && web != null) {
+            JSONObject hosts = new JSONObject();
+            synchronized (tab.contacted) {
+                for (Map.Entry<String, Integer> e : tab.contacted.entrySet()) hosts.put(e.getKey(), e.getValue());
+            }
+            String cookies = CookieManager.getInstance().getCookie(web.getUrl());
+            emit(msg("xray", "id", currentId, "hosts", hosts, "cookies", cookies == null ? 0 : cookies.split(";").length));
+        } else if (type.equals("page") && web != null) {
+            final String op = m.getString("op");
+            String arg = m.isNull("arg") ? "null" : m.get("arg").toString();
+            web.evaluateJavascript(asset("ui/page.js").trim() + "(" + JSONObject.quote(op) + "," + arg + ")",
+                    new ValueCallback<String>() {
+                        public void onReceiveValue(String value) {
+                            emit(msg("page", "op", op, "result", value));
+                        }
+                    });
         } else if (type.equals("icon")) {
             if (!isPrivateWindow()) icons.request(m.getString("url"));
         } else if (type.equals("dlList")) {
@@ -402,6 +420,9 @@ public class MainActivity extends Activity {
                 failed = false;
                 t.pageHost = Uri.parse(url).getHost();
                 t.blocked = 0;
+                synchronized (t.contacted) {
+                    t.contacted.clear();
+                }
                 emit(msg("state", "id", id, "url", url, "loading", true, "canBack", v.canGoBack(), "canForward", v.canGoForward()));
                 emit(msg("blocked", "id", id, "count", 0));
                 emit(msg("navigate", "id", id, "url", url));
@@ -433,6 +454,11 @@ public class MainActivity extends Activity {
 
             @Override
             public WebResourceResponse shouldInterceptRequest(WebView v, WebResourceRequest r) {
+                String asked = r.getUrl().getHost();
+                if (asked != null) synchronized (t.contacted) {
+                    Integer n = t.contacted.get(asked);
+                    if (n != null || t.contacted.size() < 300) t.contacted.put(asked, n == null ? 1 : n + 1);
+                }
                 if (!shield || r.isForMainFrame()) return null;
                 final String page = t.pageHost;
                 if (page != null && allowedSites.contains(page.startsWith("www.") ? page.substring(4) : page)) return null;
@@ -815,6 +841,31 @@ public class MainActivity extends Activity {
         }
     }
 
+    /** Desktop keyboard shortcuts, caught here so they work while a web page has focus. */
+    @Override
+    public boolean dispatchKeyEvent(KeyEvent e) {
+        String key = null;
+        int code = e.getKeyCode();
+        if (e.isCtrlPressed()) {
+            if (code == KeyEvent.KEYCODE_TAB) key = e.isShiftPressed() ? "prev" : "next";
+            else if (code == KeyEvent.KEYCODE_T) key = e.isShiftPressed() ? "T" : "t";
+            else {
+                String letters = "wlrfdjh";
+                int[] codes = {KeyEvent.KEYCODE_W, KeyEvent.KEYCODE_L, KeyEvent.KEYCODE_R, KeyEvent.KEYCODE_F,
+                        KeyEvent.KEYCODE_D, KeyEvent.KEYCODE_J, KeyEvent.KEYCODE_H};
+                for (int i = 0; i < codes.length; i++) if (codes[i] == code) key = letters.substring(i, i + 1);
+            }
+        } else if (code == KeyEvent.KEYCODE_F5) key = "r";
+        else if (e.isAltPressed() && code == KeyEvent.KEYCODE_DPAD_LEFT) key = "back";
+        else if (e.isAltPressed() && code == KeyEvent.KEYCODE_DPAD_RIGHT) key = "forward";
+        if (key == null || !uiReady || customView != null) return super.dispatchKeyEvent(e);
+        if (e.getAction() == KeyEvent.ACTION_DOWN && e.getRepeatCount() == 0) {
+            if ("lthj".contains(key)) ui.requestFocus(); // so typing goes to Veyra's field
+            emit(msg("key", "key", key));
+        }
+        return true;
+    }
+
     @Override
     public void onBackPressed() {
         if (customView != null) exitFullscreen();
@@ -823,7 +874,14 @@ public class MainActivity extends Activity {
     }
 
     @Override
+    protected void onResume() {
+        super.onResume();
+        if (uiReady) emit(msg("active", "on", true));
+    }
+
+    @Override
     protected void onPause() {
+        emit(msg("active", "on", false));
         if (uiReady) ui.evaluateJavascript("window.veyra&&veyra.flush()", null);
         CookieManager.getInstance().flush();
         super.onPause();

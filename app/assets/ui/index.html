@@ -9,21 +9,25 @@
 </head>
 <body>
 <header id="top">
+  <div id="strip" role="tablist"></div>
   <div id="bar">
+    <span class="desk-only"><button id="dBack" class="ib" aria-label="Back"></button><button id="dFwd" class="ib" aria-label="Forward"></button><button id="dHome" class="ib" aria-label="Home"></button></span>
     <button id="shield" class="ib" aria-label="Site protection"></button>
     <form id="form" autocomplete="off" action="javascript:void 0">
       <input id="url" type="text" inputmode="url" enterkeyhint="go" spellcheck="false" autocapitalize="off" autocorrect="off" placeholder="Search or type a URL" aria-label="Address">
     </form>
     <button id="mic" class="ib" aria-label="Voice search"></button>
     <button id="reload" class="ib" aria-label="Reload"></button>
+    <span class="desk-only"><button id="dStar" class="ib" aria-label="Bookmark"></button><button id="dDown" class="ib" aria-label="Downloads"></button><button id="dMenu" class="ib" aria-label="Menu"></button></span>
   </div>
   <div id="progress"></div>
 </header>
 
 <main id="home">
   <div class="hero">
-    <img src="icon.png" alt="" width="64" height="64">
+    <div class="orb"><img src="icon.png" alt="" width="64" height="64"></div>
     <h1>Veyra</h1>
+    <p id="time"></p>
     <p id="greet"></p>
     <p id="clock"></p>
   </div>
@@ -41,11 +45,17 @@
     <h2 id="errorTitle">This page didn’t load</h2>
     <p id="errorUrl"></p>
     <p id="errorText"></p>
-    <div class="row"><button id="retry" class="btn">Try again</button><button id="tryHttp" class="btn ghost">Try without HTTPS</button></div>
+    <div class="row"><button id="gateMain" class="btn" hidden></button><button id="gateAlt" class="btn ghost" hidden></button><button id="archive" class="btn ghost">Archived copy</button><button id="retry" class="btn">Try again</button><button id="tryHttp" class="btn ghost">Try without HTTPS</button></div>
   </div>
 </section>
 
 <div id="suggest" hidden></div>
+
+<div id="zapbar" hidden>
+  <span>Tap anything to remove it</span>
+  <button class="btn ghost" id="zapUndo">Undo</button>
+  <button class="btn" id="zapDone">Done</button>
+</div>
 
 <div id="findbar" hidden>
   <input id="findInput" type="text" placeholder="Find in page" enterkeyhint="search">
@@ -85,6 +95,7 @@
 </section>
 <script src="core.js"></script>
 <script src="qrcode.js"></script>
+<script src="labs.js"></script>
 <script src="app.js"></script>
 </body>
 </html>
